@@ -1,0 +1,19 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@omega/core':
+        specifier: link:../vendor/omega/packages/core
+        version: link:../vendor/omega/packages/core
+      '@omega/gateway':
+        specifier: link:../vendor/omega/packages/gateway
+        version: link:../vendor/omega/packages/gateway
+      '@omega/memory':
+        specifier: link:../vendor/omega/packages/memory
+        version: link:../vendor/omega/packages/memory

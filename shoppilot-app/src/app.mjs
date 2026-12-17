@@ -1,0 +1,68 @@
+// Wires state, inbox, payments, memory, promises and the outbound channel. Nothing risky acts directly:
+// follow-ups, refunds and charges are queued here and only run in approve().
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { APP_ROOT, jsonFile, stateDir } from "./store.mjs";
+import { createInbox } from "./inbox.mjs";
+import { createPayments } from "./payments.mjs";
+import { createMemory } from "./memory.mjs";
+import { createPromises } from "./promises.mjs";
+import { createMockChannel } from "./channel.mjs";
+
+export function createApp({ dir = stateDir(), now = () => new Date(), env = process.env, channel, payments: paymentOverrides = {} } = {}) {
+  const data = jsonFile(join(dir, "data.json"), { shops: [], customers: [], orders: [], refundRequests: [] });
+  const app = {
+    dir, now, env,
+    channel: channel ?? createMockChannel(dir),
+    inbox: createInbox(dir, { now }),
+    promises: createPromises(dir, { now }),
+    memory: createMemory(dir, { now }),
+    data: () => data.read(),
+    order: (id) => data.read().orders.find((o) => o.id === id),
+    customer: (ref) => data.read().customers.find((c) => [c.id, c.phone, c.name.toLowerCase()].includes(String(ref).toLowerCase()) || c.name === ref),
+    seed() {
+      const seed = JSON.parse(readFileSync(join(APP_ROOT, "data", "seed.json"), "utf8"));
+      const { promises, ...rest } = seed;
+      data.write(rest);
+      app.promises.seed(promises.map((p) => ({ followups: 0, ...p })));
+      return { shops: rest.shops.length, customers: rest.customers.length, orders: rest.orders.length, promises: promises.length, refundRequests: rest.refundRequests.length };
+    }
+  };
+  app.payments = createPayments({ dir, getOrder: app.order, ...paymentOverrides });
+
+  // Queue a refund/charge. The guard runs now so a bad request is refused (and shown) instead of waiting for a human.
+  app.requestPayment = (kind, req) => {
+    const { orderId, amountUsd, idempotencyKey } = req;
+    const dup = app.inbox.list().find((i) => i.kind === kind && i.payload.idempotencyKey === idempotencyKey && i.status !== "denied" && i.status !== "refused");
+    if (dup) return app.inbox.add({ kind, status: "refused", summary: `${kind} $${amountUsd} on ${orderId}`, payload: req, reason: `duplicate of ${dup.id} (same idempotency key)` });
+    const ledgerSettled = 0; // the saga re-checks cumulative totals at execution; this is the fast path for obvious violations
+    const reason = checkFast(kind, app.order(orderId), amountUsd, ledgerSettled);
+    if (reason) return app.inbox.add({ kind, status: "refused", summary: `${kind} $${amountUsd} on ${orderId}`, payload: req, reason });
+    return app.inbox.add({ kind, summary: `${kind} $${amountUsd} on ${orderId}`, payload: req });
+  };
+
+  app.approve = async (id) => {
+    const item = app.inbox.decide(id, "approved");
+    try {
+      if (item.kind === "followup") {
+        const c = app.customer(item.payload.customerId);
+        const sent = await app.channel.send(c.phone, item.payload.text);
+        if (!sent.success) throw new Error(sent.error ?? "send failed");
+        const p = app.promises.get(item.payload.promiseId);
+        app.promises.update(p.id, { followups: (p.followups ?? 0) + 1 });
+        return app.inbox.finish(id, "executed", { sentTo: c.phone });
+      }
+      const r = await app.payments[item.kind](item.payload);
+      return app.inbox.finish(id, r.ok ? "executed" : "failed", r);
+    } catch (e) {
+      return app.inbox.finish(id, "failed", { error: String(e.message ?? e) });
+    }
+  };
+  app.deny = (id) => app.inbox.decide(id, "denied");
+  return app;
+}
+
+import { checkPayment } from "./payments.mjs";
+function checkFast(kind, order, amountUsd, settledUsd) {
+  return checkPayment(kind, { order, amountUsd, settledUsd });
+}

@@ -1,0 +1,17 @@
+{
+  "name": "shoppilot-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ShopPilot: WhatsApp assistant for small shops. Offline-first (Phase 0-1).",
+  "bin": { "shoppilot": "./src/cli.mjs" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "demo": "node src/cli.mjs demo"
+  },
+  "dependencies": {
+    "@omega/core": "link:../vendor/omega/packages/core",
+    "@omega/memory": "link:../vendor/omega/packages/memory",
+    "@omega/gateway": "link:../vendor/omega/packages/gateway"
+  }
+}
