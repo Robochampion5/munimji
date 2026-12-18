@@ -8,51 +8,61 @@ const MAX_TEXT = 200;
 const KEEP = 500; // shortcut: keeps the newest 500 traces per world, upgrade with a per-session cap if a sim runs longer
 
 const cut = (v) => (typeof v === "string" ? v.slice(0, MAX_TEXT) : v);
-const str = (v) => (v == null ? null : cut(String(v)));
-const text = (v) => {
-  try { return cut(typeof v === "string" ? v : JSON.stringify(v) ?? String(v)); } catch { return ""; }
-};
-// Copies one level deep: primitives as they are, nested values as truncated text, so no live object is kept.
-function plain(v) {
-  if (v === null || typeof v !== "object") return cut(v);
-  const out = {};
-  for (const k of Object.keys(v)) if (v[k] !== undefined) out[k] = v[k] !== null && typeof v[k] === "object" ? text(v[k]) : cut(v[k]);
-  return out;
-}
-const copyDetail = (d) => {
-  const out = {};
-  if (d && typeof d === "object") for (const k of Object.keys(d)) if (d[k] !== undefined) out[k] = d[k] !== null && typeof d[k] === "object" ? plain(d[k]) : cut(d[k]);
-  return out;
-};
 const refsOf = (refs) => {
   const out = {};
   if (refs && typeof refs === "object") for (const k of REF_KEYS) if (typeof refs[k] === "string") out[k] = cut(refs[k]);
   return out;
 };
 
-export function createTraceStore({ now = () => new Date() } = {}) {
+export function createTraceStore({ now = () => new Date(), redact = (s) => s } = {}) {
+  const red = typeof redact === "function" ? redact : (s) => s;
   const traces = new Map(); // id -> live trace, insertion order = oldest first
   let n = 0;
   let open = null; // at most one trace is open; events go to it
+  // Stored text: redacted first, then cut, so a masked value is never half-kept.
+  const clean = (v) => (typeof v === "string" ? cut(red(v)) : v);
+  const sv = (v) => (v == null ? null : clean(String(v)));
+  const text = (v) => {
+    try { return clean(typeof v === "string" ? v : JSON.stringify(v) ?? String(v)); } catch { return ""; }
+  };
+  // Copies one level deep: primitives as they are, nested values as text, so no live object is kept.
+  const plain = (v) => {
+    if (v === null || typeof v !== "object") return clean(v);
+    const out = {};
+    for (const k of Object.keys(v)) if (v[k] !== undefined) out[k] = v[k] !== null && typeof v[k] === "object" ? text(v[k]) : clean(v[k]);
+    return out;
+  };
+  const copyDetail = (d) => {
+    const out = {};
+    if (d && typeof d === "object") for (const k of Object.keys(d)) if (d[k] !== undefined) out[k] = d[k] !== null && typeof d[k] === "object" ? plain(d[k]) : clean(d[k]);
+    return out;
+  };
   const snap = (t) => ({ ...t, events: t.events.map((e) => ({ ...e, detail: { ...e.detail }, refs: { ...e.refs } })) });
+  // Returns a handle whose update() fills in detail and refs later (the tool event opens at call start, its outcome comes at return).
   const emit = (type, label, detail, refs) => {
     try {
-      if (!open || !TYPES.has(type)) return;
-      open.events.push({ seq: open.events.length + 1, type, label: str(label) ?? "", detail: copyDetail(detail), refs: refsOf(refs) });
-    } catch { /* observation only: a bad event is dropped */ }
+      if (!open || !TYPES.has(type)) return undefined;
+      const ev = { seq: open.events.length + 1, type, label: sv(label) ?? "", detail: copyDetail(detail), refs: refsOf(refs) };
+      open.events.push(ev);
+      return {
+        update(d, r) {
+          try { Object.assign(ev.detail, copyDetail(d)); Object.assign(ev.refs, refsOf(r)); } catch { /* observation only */ }
+        }
+      };
+    } catch { return undefined; /* observation only: a bad event is dropped */ }
   };
   const end = (id, reply) => {
     const t = traces.get(id);
     if (!t) return undefined;
-    t.reply = str(reply);
+    t.reply = sv(reply);
     if (open === t) open = null;
     return snap(t);
   };
   return {
-    begin({ slot, actor, shopId, input } = {}) {
+    begin({ slot, actor, shopId, input, customerId } = {}) {
       if (open) end(open.id, null); // one trace at a time: close the previous one first
       const id = `tr-${++n}`;
-      open = { id, at: now().toISOString(), slot: str(slot), actor: str(actor), shopId: str(shopId), input: str(input), reply: null, events: [] };
+      open = { id, at: now().toISOString(), slot: sv(slot), actor: sv(actor), shopId: sv(shopId), customerId: sv(customerId), input: sv(input), reply: null, events: [] };
       traces.set(id, open);
       if (traces.size > KEEP) traces.delete(traces.keys().next().value);
       return id;
@@ -64,6 +74,26 @@ export function createTraceStore({ now = () => new Date() } = {}) {
       const count = Number.isInteger(limit) && limit >= 0 ? limit : 50;
       return [...traces.values()].reverse().filter((t) => shopId === undefined || t.shopId === shopId).slice(0, count).map(snap);
     },
+    // Deletes every trace that began for this customer or has an event referring to them. Returns how many were deleted.
+    // terms: extra strings (the customer's name and phone) that also mark a trace as theirs, e.g. an owner asking "proof Rahul".
+    purgeCustomer(customerId, { terms = [] } = {}) {
+      if (typeof customerId !== "string" || customerId === "") return 0;
+      const needles = terms.filter((x) => typeof x === "string" && x.length >= 3).map((x) => x.toLowerCase());
+      let count = 0;
+      for (const [id, t] of traces) {
+        if (t.customerId === customerId || t.events.some((e) => e.refs.customerId === customerId) || (needles.length && needles.some((n) => JSON.stringify(t).toLowerCase().includes(n)))) {
+          traces.delete(id);
+          if (open === t) open = null;
+          count++;
+        }
+      }
+      return count;
+    },
+    // Empties the store. The id counter keeps going, so ids are never reused.
+    clear() {
+      traces.clear();
+      open = null;
+    },
     attach(app) {
       app.trace = { emit };
       return app;
@@ -72,10 +102,10 @@ export function createTraceStore({ now = () => new Date() } = {}) {
 }
 
 const outcome = (out) => {
-  if (typeof out === "string") return cut(out);
-  if (out && typeof out.error === "string") return cut(`error: ${out.error}`);
-  if (out && typeof out.text === "string") return cut(out.text);
-  return text(out);
+  if (typeof out === "string") return out;
+  if (out && typeof out.error === "string") return `error: ${out.error}`;
+  if (out && typeof out.text === "string") return out.text;
+  try { return JSON.stringify(out) ?? String(out); } catch { return ""; }
 };
 // Ids from the input and the result: explicit ref keys first, then an id's prefix (ord-, cust-, prm-, inb-).
 function refsFrom(...objs) {
@@ -89,31 +119,34 @@ function refsFrom(...objs) {
   return refs;
 }
 
-// Wraps each tool's execute: the result (or error) passes through unchanged; the trace gets a "tool" event and, for source reads, a "record".
+// Wraps each tool's execute: the result (or error) passes through unchanged. The "tool" event opens when the call starts,
+// so guard events the call triggers come after it; its outcome and the "record" event (source reads) come when it returns.
 export function traceTools(app, tools) {
-  const report = (t, args, out, threw) => {
-    try {
-      const refs = refsFrom(args, out, out?.promise, out?.order);
-      app.trace?.emit("tool", t.name, { args, outcome: threw ? `threw: ${threw}` : outcome(out) }, refs);
-      if (!threw && RECORD_TOOLS.has(t.name) && out && typeof out === "object" && !out.error) app.trace?.emit("record", t.name, { outcome: outcome(out) }, refs);
-    } catch { /* observation only */ }
-  };
   return tools.map((t) => {
     const run = t.execute;
+    const finish = (h, args, out, err) => {
+      try {
+        const refs = refsFrom(args, out, out?.promise, out?.order);
+        h?.update({ outcome: err !== null ? `threw: ${err}` : outcome(out) }, refs);
+        if (err === null && RECORD_TOOLS.has(t.name) && out && typeof out === "object" && !out.error) app.trace?.emit("record", t.name, { outcome: outcome(out) }, refs);
+      } catch { /* observation only */ }
+    };
     return {
       ...t,
       execute(...args) {
+        let h;
+        try { h = app.trace?.emit("tool", t.name, { args: args[0], outcome: "" }, refsFrom(args[0])); } catch { h = undefined; }
         let out;
         try {
           out = run.apply(this, args);
         } catch (e) {
-          report(t, args[0], undefined, String(e?.message ?? e));
+          finish(h, args[0], undefined, String(e?.message ?? e));
           throw e;
         }
         if (out && typeof out.then === "function") {
-          return out.then((r) => { report(t, args[0], r); return r; }, (e) => { report(t, args[0], undefined, String(e?.message ?? e)); throw e; });
+          return out.then((r) => { finish(h, args[0], r, null); return r; }, (e) => { finish(h, args[0], undefined, String(e?.message ?? e)); throw e; });
         }
-        report(t, args[0], out);
+        finish(h, args[0], out, null);
         return out;
       }
     };

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createApp } from "../src/app.mjs";
 import { think } from "../src/brain.mjs";
-import { createTraceStore } from "../src/trace.mjs";
+import { createTraceStore, traceTools } from "../src/trace.mjs";
 
 const T0 = "2026-12-20T04:00:00Z";
 const clock = () => new Date(T0);
@@ -185,4 +185,82 @@ test("a trace shows the intent and the tool names the turn called", async () => 
   const p = ts.get(proof);
   assert.ok(p.events.some((e) => e.type === "tool" && e.label === "show_proof"));
   assert.ok(p.events.some((e) => e.type === "record" && e.label === "show_proof"));
+});
+
+test("causal order: for a refund request the tool event opens before the guard event it triggers", async () => {
+  const app = world();
+  const ts = createTraceStore({ now: clock });
+  ts.attach(app);
+  const id = ts.begin({ slot: "owner", actor: "Sharma Store owner", shopId: "shop-in", input: "refund ord-34 100 order-key-1" });
+  const reply = await owner(app, "refund ord-34 100 order-key-1", "order-1");
+  ts.end(id, reply);
+  const ev = ts.get(id).events;
+  const seqOf = (type, label) => ev.find((e) => e.type === type && e.label === label)?.seq;
+  const intent = seqOf("intent", "owner_command:refund");
+  const tool = seqOf("tool", "request_refund");
+  const guard = seqOf("guard", "request_refund");
+  assert.ok(intent && tool && guard, "all three events present");
+  assert.ok(intent < tool && tool < guard, `order ${intent} < ${tool} < ${guard}`);
+  const call = ev.find((e) => e.type === "tool" && e.label === "request_refund");
+  assert.match(call.detail.outcome, /"status"/);
+});
+
+test("a tool that throws: the tool event keeps its place and records the error, and the error still propagates", async () => {
+  const ts = createTraceStore({ now: clock });
+  const app = {};
+  ts.attach(app);
+  const [wrapped] = traceTools(app, [{ name: "lookup_order", execute: () => { throw new Error("boom"); } }]);
+  const id = ts.begin({ slot: "owner", actor: "o", shopId: "s", input: "x" });
+  assert.throws(() => wrapped.execute({ orderId: "ord-1" }), /boom/);
+  const [ev] = ts.get(id).events;
+  assert.equal(ev.type, "tool");
+  assert.equal(ev.detail.outcome, "threw: boom");
+});
+
+test("redact is applied to every stored string, and customerId is kept as given", () => {
+  const redact = (s) => s.replace(/\d{12}/g, "[masked]");
+  const ts = createTraceStore({ now: clock, redact });
+  const id = ts.begin({ slot: "customer", actor: "Rahul 919800000101", shopId: "shop-in", input: "my no 919800000101", customerId: "cust-r" });
+  ts.emit("note", "label 919800000101", { plain: "919800000101", nested: { p: "919800000101" }, n: 5 }, {});
+  ts.end(id, "reply 919800000101");
+  const t = ts.get(id);
+  assert.doesNotMatch(JSON.stringify(t), /\d{12}/);
+  assert.equal(t.input, "my no [masked]");
+  assert.equal(t.reply, "reply [masked]");
+  assert.equal(t.actor, "Rahul [masked]");
+  assert.equal(t.customerId, "cust-r");
+  assert.equal(t.events[0].label, "label [masked]");
+  assert.equal(t.events[0].detail.plain, "[masked]");
+  assert.equal(t.events[0].detail.nested.p, "[masked]");
+  assert.equal(t.events[0].detail.n, 5);
+});
+
+test("purgeCustomer deletes the customer's traces (by begin or by event ref) and keeps the rest", () => {
+  const ts = createTraceStore({ now: clock });
+  const a = ts.begin({ slot: "customer", actor: "Rahul", shopId: "shop-in", input: "hi", customerId: "cust-r" });
+  ts.emit("note", "x");
+  const b = ts.begin({ slot: "owner", actor: "owner", shopId: "shop-in", input: "refund" });
+  ts.emit("guard", "request_refund", { decision: "queued" }, { customerId: "cust-r", orderId: "ord-34" });
+  const c = ts.begin({ slot: "customer", actor: "Amit", shopId: "shop-in", input: "hi", customerId: "cust-a" });
+  ts.emit("note", "y");
+  assert.equal(ts.purgeCustomer("cust-r"), 2);
+  assert.equal(ts.get(a), undefined);
+  assert.equal(ts.get(b), undefined);
+  assert.ok(ts.get(c));
+  assert.deepEqual(ts.list().map((t) => t.id), [c]);
+  assert.equal(ts.purgeCustomer("cust-r"), 0);
+  assert.equal(ts.purgeCustomer(""), 0);
+  assert.equal(ts.purgeCustomer(undefined), 0);
+});
+
+test("clear empties the store and keeps the id counter", () => {
+  const ts = createTraceStore({ now: clock });
+  ts.begin({ slot: "owner", actor: "o", shopId: "s", input: "a" });
+  ts.begin({ slot: "owner", actor: "o", shopId: "s", input: "b" });
+  ts.clear();
+  assert.deepEqual(ts.list(), []);
+  assert.equal(ts.get("tr-1"), undefined);
+  ts.emit("note", "dropped: no open trace after clear");
+  const next = ts.begin({ slot: "owner", actor: "o", shopId: "s", input: "c" });
+  assert.equal(next, "tr-3");
 });

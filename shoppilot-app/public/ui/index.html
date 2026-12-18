@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="shoppilot-token" content="__TOKEN__">
 <title>ShopPilot Simulator</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/styles.css">
@@ -25,7 +26,7 @@
     <button type="button" id="plus1h">+1 hour</button>
     <button type="button" id="plus1d">+1 day</button>
     <div class="anchor">
-      <button type="button" id="setTimeBtn" aria-expanded="false" aria-controls="setPopover">Set time</button>
+      <button type="button" id="setTimeBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="setPopover">Set time</button>
       <div id="setPopover" class="popover" role="dialog" aria-label="Set virtual time" hidden>
         <label class="stack">
           <span>Virtual time in the shop timezone</span>
@@ -44,7 +45,7 @@
     <button type="button" id="resetBtn"><span class="long">Reset demo data</span><span class="short">Reset</span></button>
     <button type="button" id="playBtn" class="primary">Play demo</button>
     <div class="anchor">
-      <button type="button" id="aboutBtn" aria-label="About the simulator" aria-expanded="false" aria-controls="aboutPanel"><span class="about-label">About</span></button>
+      <button type="button" id="aboutBtn" aria-label="About the simulator" aria-haspopup="dialog" aria-expanded="false" aria-controls="aboutPanel"><span class="about-label">About</span></button>
       <div id="aboutPanel" class="popover about" role="dialog" aria-label="About this simulator" hidden>
         <p>Local simulator. It is not connected to WhatsApp or to any network service.</p>
         <p>The brain is rule-based. No model is used.</p>
@@ -55,36 +56,58 @@
     <span class="badge">SANDBOX: no real money, simulated chat</span>
     <span id="streamNote" class="stream-note" role="status" hidden>Reconnecting to the live feed...</span>
   </div>
+  <p id="tokenBanner" class="notice error" role="alert" hidden>Open this page from pnpm ui. Actions are blocked until then.</p>
 </header>
 
 <main class="workspace">
   <section class="phone" aria-labelledby="ownerTitle">
-    <header class="phone-head">
-      <h2 id="ownerTitle">Owner</h2>
-      <span id="ownerShop" class="muted"></span>
-    </header>
-    <p id="ownerError" class="notice error" hidden role="alert"></p>
-    <div id="ownerLog" class="log" role="log" aria-live="polite" aria-label="Owner chat"></div>
-    <form id="ownerForm" class="composer">
-      <label class="sr-only" for="ownerInput">Message as the owner</label>
-      <input id="ownerInput" type="text" maxlength="500" autocomplete="off">
-      <button type="submit">Send</button>
-    </form>
+    <div class="pane-bar">
+      <h2 id="ownerTitle" class="pane-title">Owner</h2>
+    </div>
+    <div class="device">
+      <div class="status-bar" aria-hidden="true"><span id="ownerClock">--:--</span><span class="battery"></span></div>
+      <header class="chat-head">
+        <span id="ownerAvatar" class="avatar" aria-hidden="true">SP</span>
+        <div class="chat-name">
+          <h3 id="ownerName">Shop</h3>
+          <p class="presence">owner, online</p>
+        </div>
+      </header>
+      <p id="ownerError" class="notice error" hidden role="alert"></p>
+      <div id="ownerLog" class="log" role="log" aria-live="polite" aria-label="Owner chat"></div>
+      <form id="ownerForm" class="composer">
+        <label class="sr-only" for="ownerInput">Message as the owner</label>
+        <input id="ownerInput" type="text" maxlength="500" autocomplete="off">
+        <button type="submit">Send</button>
+      </form>
+    </div>
   </section>
 
   <section class="phone" aria-labelledby="customerTitle">
-    <header class="phone-head">
-      <h2 id="customerTitle">Customer</h2>
-      <label class="sr-only" for="customerSelect">Chatting customer</label>
-      <select id="customerSelect"></select>
-    </header>
-    <p id="customerError" class="notice error" hidden role="alert"></p>
-    <div id="customerLog" class="log" role="log" aria-live="polite" aria-label="Customer chat"></div>
-    <form id="customerForm" class="composer">
-      <label class="sr-only" for="customerInput">Message as the customer</label>
-      <input id="customerInput" type="text" maxlength="500" autocomplete="off">
-      <button type="submit">Send</button>
-    </form>
+    <div class="pane-bar">
+      <h2 id="customerTitle" class="pane-title">Customer</h2>
+      <div class="pane-pick">
+        <label for="customerSelect" class="muted">Chatting as</label>
+        <select id="customerSelect"></select>
+      </div>
+    </div>
+    <div class="device">
+      <div class="status-bar" aria-hidden="true"><span id="customerClock">--:--</span><span class="battery"></span></div>
+      <header class="chat-head">
+        <span id="customerAvatar" class="avatar" aria-hidden="true">C</span>
+        <div class="chat-name">
+          <h3 id="customerName">Customer</h3>
+          <p class="presence">online</p>
+        </div>
+      </header>
+      <p id="customerError" class="notice error" hidden role="alert"></p>
+      <div id="customerLog" class="log" role="log" aria-live="polite" aria-label="Customer chat"></div>
+      <form id="customerForm" class="composer">
+        <label class="sr-only" for="customerInput">Message as the customer</label>
+        <input id="customerInput" type="text" maxlength="500" autocomplete="off">
+        <button type="submit">Send</button>
+      </form>
+    </div>
   </section>
 
   <section class="control" aria-labelledby="controlTitle">
@@ -131,8 +154,12 @@
     </div>
 
     <div id="panel-runlog" class="tabpanel" role="tabpanel" aria-labelledby="tab-runlog" hidden>
+      <div class="row between">
+        <p id="runlogMeta" class="muted">Not computed yet.</p>
+        <button type="button" id="runAgainBtn">Re-run</button>
+      </div>
       <div class="row">
-        <button type="button" id="runAgainBtn">Run again</button>
+        <span id="runlogSpin" class="spinner" aria-hidden="true" hidden></span>
         <span id="runlogStatus" class="muted" role="status"></span>
       </div>
       <p id="runlogError" class="notice error" hidden role="alert"></p>

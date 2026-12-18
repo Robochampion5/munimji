@@ -79,3 +79,15 @@ test("totalMs follows the formula on a tiny script", () => {
   assert.equal(totalMs(beats), 180 + 600 + 600 + 1000);
   assert.equal(totalMs(beats, 2), Math.round((180 + 600 + 600 + 1000) / 2));
 });
+
+test("run log beat holds briefly: the result is cached, nothing is computed", () => {
+  const runlog = BEATS.find((b) => b.id === "runlog");
+  assert.ok(runlog.holdMs <= 5000, `runlog holdMs ${runlog.holdMs}`);
+  assert.deepEqual(runlog.steps, [{ do: "tab", tab: "runlog" }]);
+});
+
+test("totals at 1x, 0.5x and 2x", () => {
+  assert.equal(totalMs(BEATS, 1), 152435);
+  assert.equal(totalMs(BEATS, 0.5), 304870);
+  assert.equal(totalMs(BEATS, 2), 76218);
+});

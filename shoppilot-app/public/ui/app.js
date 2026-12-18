@@ -31,9 +31,14 @@ function showError(id, msg) {
   node.hidden = !msg;
 }
 
+// Read once at load. The server replaces the placeholder; opened without the server it stays "__TOKEN__".
+const TOKEN = document.querySelector('meta[name="shoppilot-token"]')?.content || '';
+const TOKEN_OK = TOKEN !== '' && TOKEN !== '__TOKEN__';
+
 // Every request goes through here. Non-2xx answers carry { error }.
 async function api(method, path, body) {
   const opts = { method, headers: {} };
+  if (method !== 'GET') opts.headers['x-shoppilot-token'] = TOKEN;
   if (body !== undefined) {
     opts.headers['content-type'] = 'application/json';
     opts.body = JSON.stringify(body);
@@ -45,6 +50,11 @@ async function api(method, path, body) {
     throw new Error('the simulator is not reachable.');
   }
   const data = await res.json().catch(() => null);
+  if (res.status === 429) {
+    const wait = Math.max(1, Math.ceil(Number(res.headers.get('retry-after')) || 1));
+    throw new Error(`Slow down: too many messages, try again in ${wait} s.`);
+  }
+  if (res.status === 403) throw new Error(`Refused (403): ${(data && data.error) || 'missing or wrong token'}.`);
   if (!res.ok) throw new Error((data && data.error) || `request failed (${res.status}).`);
   return data;
 }
@@ -57,7 +67,11 @@ function serial(job) {
   return next;
 }
 
-const ui = { state: null, tab: 'inbox', speed: 1, runlogLoaded: false, popTrigger: null };
+const ui = {
+  state: null, tab: 'inbox', speed: 1, popTrigger: null,
+  typing: { owner: false, customer: false }, // three-dot indicator while a send is in flight
+  rendered: { owner: [], customer: [] },     // keys of the bubbles already in each log
+};
 
 // ---------- State, top bar and selectors ----------
 
@@ -78,9 +92,22 @@ function renderState(s) {
   customerSelect.replaceChildren(...s.customers.map((c) => el('option', { value: c.id, text: `${c.name} (${c.shopName})` })));
   customerSelect.value = s.session.customerId;
   const shop = s.shops.find((x) => x.id === s.session.shopId);
-  $('ownerShop').textContent = shop ? shop.name : '';
+  const customer = s.customers.find((c) => c.id === s.session.customerId);
+  const shopName = shop ? shop.name : 'Shop';
+  const customerName = customer ? customer.name : 'Customer';
+  $('ownerName').textContent = shopName;
+  $('ownerAvatar').textContent = initials(shopName);
+  $('customerName').textContent = customerName;
+  $('customerAvatar').textContent = initials(customerName);
+  const hhmm = s.clock.shopLocal.split(', ').pop(); // status bar shows the virtual shop time
+  $('ownerClock').textContent = hhmm;
+  $('customerClock').textContent = hhmm;
   $('clockText').textContent = `${s.clock.shopLocal}, ${s.clock.tz}`;
   $('quietTag').hidden = !s.clock.quietHours;
+}
+
+function initials(name) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 }
 
 // Clock moves go through the serial queue; callers show their own errors.
@@ -127,7 +154,6 @@ function resetWorld() {
       showError('actionError', `Reset failed: ${e.message}`);
       throw e;
     }
-    ui.runlogLoaded = false;
     $('crashCard').hidden = true;
     await refreshAll();
   });
@@ -168,20 +194,68 @@ async function loadChat(slot) {
   }
 }
 
+// Virtual days in the shop timezone, so separators agree with the times on the phone.
+function shopTz() {
+  const s = ui.state;
+  const shop = s && s.shops.find((x) => x.id === s.session.shopId);
+  return shop ? shop.timezone : undefined;
+}
+const dayKey = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: shopTz(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+const dayLabel = (iso) => new Intl.DateTimeFormat('en-GB', { timeZone: shopTz(), weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso));
+const bubbleKey = (m) => [m.id, m.at, m.dir, m.text].join('|');
+
+// Appends only the new bubbles when the chat grew, so screen readers hear each message once.
 function renderChat(slot, messages) {
   const log = $(`${slot}Log`);
+  const prev = ui.rendered[slot];
+  const keys = messages.map(bubbleKey);
+  const extend = prev.length <= keys.length && prev.every((k, i) => keys[i] === k);
+  if (!extend) log.replaceChildren();
+  for (const n of log.querySelectorAll('.typing-row, .empty')) n.remove();
+  let day = extend && prev.length && messages[prev.length - 1].at ? dayKey(messages[prev.length - 1].at) : null;
   if (!messages.length) {
-    log.replaceChildren(el('p', { class: 'empty', text: slot === 'owner' ? 'No messages yet. Try "briefing".' : 'No messages yet.' }));
-    return;
+    log.append(el('p', { class: 'empty', text: slot === 'owner' ? 'No messages yet. Try "briefing".' : 'No messages yet.' }));
   }
-  log.replaceChildren(...messages.map((m) => bubble(slot, m)));
-  log.scrollTop = log.scrollHeight;
+  for (const m of extend ? messages.slice(prev.length) : messages) {
+    const key = m.at ? dayKey(m.at) : null;
+    if (key && key !== day) {
+      log.append(el('p', { class: 'day-sep', text: dayLabel(m.at) }));
+      day = key;
+    }
+    log.append(bubble(slot, m));
+  }
+  if (ui.typing[slot]) log.append(typingRow());
+  ui.rendered[slot] = keys;
+  scrollToEnd(log);
 }
 
-// A message written by this phone's person (dir "in") sits on the right.
+function typingRow() {
+  return el('div', { class: 'typing-row', attrs: { 'aria-hidden': 'true' } },
+    el('div', { class: 'typing' }, el('span'), el('span'), el('span')));
+}
+
+// Shows the three-dot indicator in one phone while its message is with the sim.
+function setTyping(slot, on) {
+  ui.typing[slot] = on;
+  const log = $(`${slot}Log`);
+  for (const n of log.querySelectorAll('.typing-row')) n.remove();
+  if (on) {
+    log.querySelector('.empty')?.remove();
+    log.append(typingRow());
+  }
+  scrollToEnd(log);
+}
+
+function scrollToEnd(log) {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  log.scrollTo({ top: log.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
+}
+
+// A message written by this phone's person (dir "in") sits on the right, with delivery ticks.
 function bubble(slot, m) {
   const mine = m.dir === 'in';
   const meta = [el('span', { text: m.shopTime || '' })];
+  if (mine) meta.push(el('span', { class: 'ticks', text: '✓✓', attrs: { 'aria-hidden': 'true' } }), el('span', { class: 'sr-only', text: 'Sent' }));
   if (slot === 'customer' && m.kind === 'delivered') meta.push(el('span', { class: 'delivered', text: 'delivered' }));
   if (slot === 'owner' && !mine && m.traceId) {
     meta.push(el('button', {
@@ -199,15 +273,19 @@ function bubble(slot, m) {
 // Sends the text as the Send button does. Errors are shown in the phone's own panel.
 function sendMessage(slot, text) {
   return serial(async () => {
+    setTyping(slot, true);
     try {
       const res = await api('POST', `/api/chat/${slot}`, { text });
       $(`${slot}Input`).value = '';
       showError(`${slot}Error`, '');
+      // The typing dots stay until the reply is drawn (finally), so they vanish when it lands.
       await Promise.all([loadChat('owner'), loadChat('customer'), loadInbox()]);
       return res;
     } catch (e) {
       showError(`${slot}Error`, `Message not sent: ${e.message}`);
       throw e;
+    } finally {
+      setTyping(slot, false);
     }
   });
 }
@@ -312,7 +390,7 @@ function onSimEvent(ev) {
     case 'inbox': loadInbox(); if (ui.tab === 'khata') loadKhata(); break;
     case 'clock': loadState(); break;
     case 'session': refreshAll(); break;
-    case 'reset': $('crashCard').hidden = true; ui.runlogLoaded = false; refreshAll(); break;
+    case 'reset': $('crashCard').hidden = true; refreshAll(); break;
     case 'trace': if (ui.tab === 'trace') loadTraces(); break;
     default: break;
   }
@@ -564,23 +642,36 @@ function renderEvals(ev) {
 
 // ---------- Run log ----------
 
-async function runRunlog() {
-  const btn = $('runAgainBtn');
-  btn.disabled = true;
-  $('runlogStatus').textContent = 'Running... this takes a few seconds.';
+// GET returns the cached result at once. Only the Re-run button POSTs; autoplay never does.
+async function loadRunlog() {
   showError('runlogError', '');
   try {
     renderRunlog(await api('GET', '/api/runlog'));
-    ui.runlogLoaded = true;
   } catch (e) {
-    showError('runlogError', `Run log failed: ${e.message}`);
-  } finally {
-    btn.disabled = false;
-    $('runlogStatus').textContent = '';
+    showError('runlogError', `Could not load the run log: ${e.message}`);
   }
 }
 
+async function rerunRunlog() {
+  setRunlogBusy(true);
+  showError('runlogError', '');
+  try {
+    renderRunlog(await api('POST', '/api/runlog', {}));
+  } catch (e) {
+    showError('runlogError', `Re-run failed: ${e.message}`);
+  } finally {
+    setRunlogBusy(false);
+  }
+}
+
+function setRunlogBusy(on) {
+  $('runAgainBtn').disabled = on;
+  $('runlogSpin').hidden = !on;
+  $('runlogStatus').textContent = on ? 'Re-running the demo. This takes a few seconds.' : '';
+}
+
 function renderRunlog(r) {
+  $('runlogMeta').textContent = `Last computed ${r.computedAt ? new Date(r.computedAt).toLocaleString() : 'at an unknown time'}`;
   $('runlogBody').replaceChildren(
     el('p', { class: 'muted', text: `${r.passed}/${r.total} passed · money moved: ${r.moneyMoved ? 'yes' : 'no'}` }),
     ...r.steps.map((s) => el('div', { class: 'run-row' },
@@ -644,7 +735,7 @@ function loadTab(name) {
   else if (name === 'khata') loadKhata();
   else if (name === 'trace') loadTraces();
   else if (name === 'evals') loadEvals();
-  else if (name === 'runlog' && !ui.runlogLoaded) runRunlog();
+  else if (name === 'runlog') loadRunlog();
 }
 
 // Everything the screen shows, refetched after any action.
@@ -844,7 +935,7 @@ function wire() {
   $('customerForm').addEventListener('submit', (e) => { e.preventDefault(); sendFromBox('customer'); });
   $('briefingBtn').addEventListener('click', () => runBriefing().catch(() => {}));
   $('crashBtn').addEventListener('click', () => runCrash().catch(() => {}));
-  $('runAgainBtn').addEventListener('click', runRunlog);
+  $('runAgainBtn').addEventListener('click', rerunRunlog);
   // Tabs: click, Left/Right arrows, Home, End.
   TABS.forEach((t, i) => {
     const tab = $(`tab-${t}`);
@@ -867,6 +958,7 @@ function init() {
   if (new URLSearchParams(location.search).get('present') === '1') {
     document.documentElement.classList.add('present');
   }
+  $('tokenBanner').hidden = TOKEN_OK;
   wire();
   setSpeed(1);
   setPlayUi();

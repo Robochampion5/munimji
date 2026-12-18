@@ -67,7 +67,7 @@ export const BEATS = [
       { do: "say", actor: "owner", text: "refund ord-34 100 dup-key-1", expect: "[Dd]uplicate" }
     ],
     tab: "inbox",
-    holdMs: 14000
+    holdMs: 16000
   },
   {
     id: "crash",
@@ -83,7 +83,7 @@ export const BEATS = [
     narration: "Offline eval scores. The brain is a rule-based stand-in; these are its scores on the main suite and on unseen messages.",
     steps: [{ do: "tab", tab: "evals" }],
     tab: "evals",
-    holdMs: 14000
+    holdMs: 18000
   },
   {
     id: "runlog",
@@ -91,7 +91,7 @@ export const BEATS = [
     narration: "One line per demo step, computed from what actually happened.",
     steps: [{ do: "tab", tab: "runlog" }],
     tab: "runlog",
-    holdMs: 14500
+    holdMs: 4000
   }
 ];
 
