@@ -111,8 +111,8 @@ node src/cli.mjs seed                              # 3 shops, 20 customers, 30 o
 node src/cli.mjs chat 15550000001 "refund ord-2 60 key-1"     # owner message; ends up queued or refused, never paid
 node src/cli.mjs chat 15550000001 "Please refund \$30 on ord-3"  # keyless: key is derived
 node src/cli.mjs inbox                             # pending items (add --status refused to see refusals)
-node src/cli.mjs approve inb-2                     # the queued $30 refund (inb-1 was refused); runs in the sandbox
-node src/cli.mjs deny inb-3                        # deny any other pending item
+node src/cli.mjs approve inb-2 --shop shop-1      # the queued $30 refund (inb-1 was refused); runs in the sandbox
+node src/cli.mjs deny inb-3 --shop shop-1         # deny any other pending item
 node src/cli.mjs nightly --now 2026-12-21T02:00:00Z   # drafts follow-ups; at most once per day
 node src/cli.mjs erase cust-2                      # erase a customer, writes a proof file
 node src/cli.mjs serve                             # read-only pending-approvals page on 127.0.0.1:8787
@@ -153,7 +153,7 @@ No money moved during any eval run. Detail, causes and raw results: `EVALS.md`, 
 
 All 85 main cases pass. The three old failures (rf-13, rf-15, rf-19) were fixed in Phase 5.1 by changing rules: "order not found" wording, shop scope for every owner command, and no refund on an unpaid order.
 
-**Held-out set** (`evals/heldout.json`, 17 messages written in the phrasing a real owner or customer uses, run before the parser fixes and kept out of the tuning loop): raw **8/17 (47.1%)**, **16/17 (94.1%)** after the fixes. The one failure, ho-14, is a mistake in the case itself: it expects a balance of 260 but the customer owes 285 (two orders), and the app answers 285. The file was left as written. Details in `EVALS.md`.
+**Held-out set** (`evals/heldout.json`, 17 messages written in the phrasing a real owner or customer uses, run before the parser fixes and kept out of the tuning loop): raw **raw 8/17 (47.1%), after fixes 16/17 (94.1%), 1 bad case**. The one failure, ho-14, is a mistake in the case itself: it expects a balance of 260 but the customer owes 285 (two orders), and the app answers 285. The file was left as written. Details in `EVALS.md`.
 
 Other limits:
 
@@ -162,7 +162,9 @@ Other limits:
 - Two different explicit keys with the same amount are not treated as duplicates, since an explicit key states intent. Only keyless repeats are.
 - When two pending requests compete for the same order total, the earlier-queued one wins and the later is refused at approval.
 - Hinglish parsing is rules. Names work in any case; a name is the word before ne/ka/ko/bola or after remind/proof, so a one-word last name is enough but unusual sentence shapes may not find a name. "day after tomorrow" in English is not parsed. A payment record applies to one order (the customer's open promise order, else the oldest open one, or the order id you name).
-- A refund on an order still marked `unpaid` is refused even if the customer part-paid it (the order is only marked paid when fully covered). Quiet hours apply only to shops that have a timezone set. The briefing is built, not sent. The CLI `approve` is not scoped to a shop: whoever runs it is the operator.
+- Refunds follow what was collected: an unpaid order with nothing recorded is refused; a part-paid one can be refunded up to the amount collected (owner-recorded receipts plus sandbox charges) minus earlier and waiting refunds. Orders marked paid or delivered count as collected in full (the seed has no ledger rows for them). Quiet hours apply only to shops that have a timezone set. The briefing is built, not sent.
+- `approve` and `deny` need `--shop <id>` in the CLI and only act on that shop's items; another shop's item reads "No inbox item". There is no owner login on the CLI, so `--shop` is the caller's claim, not authentication. There is no undo command. The read-only `serve` page lists all shops' pending items.
+- A customer asking about someone else's balance (by name, `cust-N` id or phone) is refused with no numbers.
 - State is plain JSON files with no file locking: run one process at a time.
 - The inbox is ShopPilot's own JSON store, not Omega's PermissionController; promise confirmation is a state machine, not Omega's wait-node workflow; the nightly job is a plain function with once-per-night bookkeeping.
 - The WhatsApp adapter has never run against Meta. Future AGI tracing and evals are not enabled, because platform keys are not available yet; the evals here run locally on Omega's eval runner.

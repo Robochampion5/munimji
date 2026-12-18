@@ -4,14 +4,15 @@ Repo: https://github.com/Robochampion5/shoppilot (Track 1: Real business problem
 
 ## What passed
 - Clean clone, `./scripts/setup.sh`: clones Omega, pins it to `d8e4dbfb847111f078f018ba21dc39003357c0eb`, builds the three packages ShopPilot links, installs the app. About 47 s (measured on the `v1-submission` code; not re-run on `features-v2`, which adds no dependencies).
-- `cd shoppilot-app && pnpm test`: **199 tests, 0 failures** (v2 modules, Hinglish parser, khata, reconciliation, proof, briefing, quiet hours; plus payment guard and saga crash recovery, execution guard, firewall, approval flow, nightly idempotence, pairing, WhatsApp signature check, erasure proof, parser, follow-up rules, evals).
+- `cd shoppilot-app && pnpm test`: **204 tests, 0 failures** (v2 modules, Hinglish parser, khata, reconciliation, proof, briefing, quiet hours; plus payment guard and saga crash recovery, execution guard, firewall, approval flow, nightly idempotence, pairing, WhatsApp signature check, erasure proof, parser, follow-up rules, evals).
 - `pnpm demo`: 14 steps (8 core + a Hinglish day in the life), ending with a RUN LOG of 14/14 PASS.
-- `pnpm evals`: **85/85 (100%)** main suite (original 41 went 20 to 38 to 41; v2 44 went 3 to 44). Held-out set, reported separately: **8/17 raw, 16/17 after generalizable fixes**; the one miss is a wrong expected number in the case itself. No money moved during evals. `cases.json` was never edited to fit the code.
+- `pnpm evals`: **85/85 (100%)** main suite (original 41 went 20 to 38 to 41; v2 44 went 3 to 44). Held-out set, reported separately: **raw 8/17, after fixes 16/17, 1 bad case** (ho-14's expected number is wrong). No money moved during evals. `cases.json` was never edited to fit the code.
 - Omega reference cookbooks 12, 13, 14, 24, 30, 38, 41, 42, 55, 63, 65: all run and pass offline (91 tests), see `SETUP_LOG.md`.
 - Secret check: only `.env.example` is tracked; the working tree and full git history were scanned for keys, tokens and private keys, with none found.
 
 ## What failed
 - Held-out ho-14 fails because its expected balance (260) is wrong; the true balance is 285. Left unedited on purpose (`EVALS.md`).
+- Phase 5.2: `approve`/`deny` are shop-scoped (CLI needs `--shop`; no auth behind it); refunds on part-paid orders are allowed up to the amount collected; customers asking about another customer's balance are refused. Tests in `test/phase52.test.mjs`.
 - Deliberate limits: the brain is rule-based, not a model; JSON files with no file locking; WhatsApp adapter only tested with a fake fetch; `PAYMENTS_MODE=live` has no processor and throws.
 - Future AGI tracing and evals are **not enabled** because platform keys are not available yet.
 

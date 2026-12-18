@@ -46,7 +46,9 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     const seq = (i) => Number(i.id.split("-")[1]);
     return items.filter((i) => i.payload.idempotencyKey !== key && (i.status === "approved" || (i.status === "pending" && me && seq(i) < seq(me)))).reduce((t, i) => t + i.payload.amountUsd, 0);
   };
-  app.payments = createPayments({ dir, getOrder: app.order, currencyOf: (orderId) => app.shop(app.order(orderId)?.shopId).currency, reserved, ...paymentOverrides });
+  // Money collected on an unpaid order = owner-recorded receipts + sandbox charges. Other statuses count as collected in full (v1 seed has no ledger rows for paid orders).
+  const collectedUsd = (orderId) => app.order(orderId)?.status !== "unpaid" ? undefined : app.paymentsView().filter((e) => e.orderId === orderId && e.kind !== "refund").reduce((t, e) => t + e.amountMinor, 0) / 100;
+  app.payments = createPayments({ dir, getOrder: app.order, collectedOf: collectedUsd, currencyOf: (orderId) => app.shop(app.order(orderId)?.shopId).currency, reserved, ...paymentOverrides });
 
   // Queue a refund/charge. The guard runs now so a bad request is refused (and shown) instead of waiting for a human.
   app.requestPayment = (kind, req, { shopId } = {}) => {
@@ -60,7 +62,7 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     if (used) return app.inbox.add({ kind, status: "refused", summary: tag, payload: req, reason: `duplicate: key ${idempotencyKey} already completed` });
     // Money already moved (ledger) plus requests still waiting for approval, so two pending refunds can't add up past the total.
     const waiting = app.inbox.list().filter((i) => i.kind === kind && ["pending", "approved"].includes(i.status) && i.payload.orderId === orderId).reduce((t, i) => t + i.payload.amountUsd, 0);
-    const reason = checkPayment(kind, { order: app.order(orderId), amountUsd, settledUsd: app.payments.settled(kind, orderId) + waiting, currency: cur });
+    const reason = checkPayment(kind, { order: app.order(orderId), amountUsd, settledUsd: app.payments.settled(kind, orderId) + waiting, currency: cur, collectedUsd: collectedUsd(orderId) });
     if (reason) return app.inbox.add({ kind, status: "refused", summary: tag, payload: req, reason });
     // A keyless request (derived key) repeating a waiting one is a duplicate; explicit keys state intent, so they are not matched on amount.
     const twin = String(idempotencyKey).startsWith("auto-") && app.inbox.list("pending").find((i) => i.kind === kind && i.payload.orderId === orderId && i.payload.amountUsd === amountUsd);
@@ -68,7 +70,11 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     return app.inbox.add({ kind, summary: tag, payload: req });
   };
 
-  app.approve = async (id) => {
+  // An owner decides only their own shop's items; anything else reads as "not found". No shopId = trusted local caller (demo, evals).
+  const shopOfItem = (i) => { const p = i.payload ?? {}, o = app.order(p.orderId); return o?.shopId ?? app.customer(p.customerId)?.shopId; };
+  const scoped = (id, shopId) => { const i = app.inbox.get(id); if (shopId && (!i || shopOfItem(i) !== shopId)) throw new Error(`No inbox item ${id}`); };
+  app.approve = async (id, { shopId } = {}) => {
+    scoped(id, shopId);
     const item = app.inbox.decide(id, "approved");
     try {
       if (item.kind === "followup") {
@@ -129,6 +135,6 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     for (const i of app.inbox.list("held")) if (new Date(i.result.sendAfter) <= app.now()) out.push(await deliver(i).catch((e) => app.inbox.finish(i.id, "failed", { error: String(e.message ?? e) })));
     return out;
   };
-  app.deny = (id) => app.inbox.decide(id, "denied");
+  app.deny = (id, { shopId } = {}) => { scoped(id, shopId); return app.inbox.decide(id, "denied"); };
   return app;
 }

@@ -12,6 +12,7 @@ for (const f of [".env", new URL("../../.env", import.meta.url)]) { try { proces
 const [cmd, ...args] = process.argv.slice(2);
 const flag = (n) => { const i = args.indexOf(n); return i === -1 ? undefined : args[i + 1]; };
 const pos = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
+const shopFlag = () => flag("--shop") ?? (() => { throw new Error("--shop <shop-id> is required: say which shop you are acting for"); })();
 const now = () => (flag("--now") ?? process.env.SHOPPILOT_NOW ? new Date(flag("--now") ?? process.env.SHOPPILOT_NOW) : new Date());
 const app = () => createApp({ now });
 const line = (i) => `${i.id.padEnd(8)} ${i.kind.padEnd(9)} ${i.status.padEnd(9)} ${i.summary}${i.reason ? `  [${i.reason}]` : ""}`;
@@ -20,8 +21,9 @@ const commands = {
   async seed() { console.log("seeded", createApp({ now }).seed()); },
   async demo() { await runDemo(); },
   async inbox() { const items = app().inbox.list(flag("--status") ?? "pending"); console.log(items.length ? items.map(line).join("\n") : "(empty)"); },
-  async approve() { const r = await app().approve(pos[0]); console.log(line(r), r.result ? JSON.stringify(r.result) : ""); },
-  async deny() { console.log(line(app().deny(pos[0]))); },
+  // The acting owner's shop is required, so one shop can never decide another shop's items.
+  async approve() { const r = await app().approve(pos[0], { shopId: shopFlag() }); console.log(line(r), r.result ? JSON.stringify(r.result) : ""); },
+  async deny() { console.log(line(app().deny(pos[0], { shopId: shopFlag() }))); },
   async nightly() { console.log(await nightly(app())); },
   async briefing() { const a = app(); for (const s of a.data().shops.filter((x) => !flag("--shop") || x.id === flag("--shop"))) console.log(`== ${s.name}\n${briefingFor(a, s.id)}`); },
   async pair() {

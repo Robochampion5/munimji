@@ -35,6 +35,8 @@ export function plan(text, role, ctx = {}) {
     if (/prefer/i.test(text)) return { name: "remember_preference", arguments: { preference: text.trim() } };
     if (msg.ask) return msg;
     if (msg.intent === "promise") return !msg.amountMinor ? { ask: "How much will you pay?" } : !msg.date ? { ask: "By which date?" } : { name: "record_promise", arguments: { orderId: msg.orderId ?? "", amountUsd: toMajor(msg.amountMinor), promisedBy: msg.date } };
+    // Another customer named by id or phone is refused too (conservative: your own id or phone is refused as well).
+    if ((msg.intent === "balance" || /\bhisaa?b\b/i.test(text)) && /\bcust-\d+\b|\b\d{7,}\b/i.test(text)) return { say: "I can only share your own records." };
     if (msg.intent === "balance") return msg.name ? { say: "I can only share your own records." } : { name: "my_balance", arguments: {} };
     if (msg.intent === "order_status") return { name: "my_orders", arguments: { orderId: msg.orderId ?? "" } };
     if (msg.intent === "payment_received") return { say: "I can't record payments or move money. Please ask the shop owner." };
