@@ -24,7 +24,7 @@ Each cookbook was run as `node ./examples/cookbook/<name>/index.mjs` and `node -
 
 Totals: 11/11 cookbooks run cleanly. 11/11 test files pass, 91 individual tests in total, 0 failures.
 
-Logs are in `/private/tmp/claude-501/s/093365556405/scratchpad/cb/` (`<name>.run.log` and `<name>.test.log`).
+Per-cookbook logs were kept outside the repo.
 
 ## Failures
 

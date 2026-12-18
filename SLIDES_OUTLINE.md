@@ -1,0 +1,39 @@
+# ShopPilot slides outline (6 slides)
+
+**1. The problem**
+- Small shops chase late payments by hand, over WhatsApp.
+- A wrong refund or a double charge costs real money.
+- Speaker note: "The owner is busy running the shop. The money is what gets lost."
+
+**2. What ShopPilot does**
+- Tracks customer payment promises and confirms them.
+- Drafts follow-ups overnight; nothing is sent until the owner approves.
+- Guards refunds and charges, and asks the owner about anything risky.
+- Speaker note: "It is an assistant that proposes. The owner decides."
+
+**3. How it stays safe**
+- Owner approval before any money moves.
+- Never charges twice: each payment has a key, and a replay is blocked.
+- Refund limits are checked in whole cents, against the order total.
+- Opt-out is respected, including reworded opt-outs.
+- Speaker note: "Each of these rules is tested, not just stated."
+
+**4. Architecture**
+- Inbox: every proposed action waits there with its reason.
+- Firewall: default-deny; every tool needs a rule, and direct refund, charge and send tools are never callable.
+- Payment saga: charge or refund steps that resume after a crash.
+- Rule-based brain: a deterministic stand-in for a model, with no keys.
+- Sandbox: the only bank is a local ledger.
+- Speaker note: "The brain is the part that a real model would replace later."
+
+**5. Results**
+- Offline evals: 38 of 41 pass (92.7%), up from 20 of 41 before the fixes.
+- 52 unit tests pass.
+- Demo RUN LOG: 8 of 8 steps pass; no real money moves.
+- Speaker note: "These are offline checks on our own cases. They are not a benchmark."
+
+**6. Honest limits and next steps**
+- Still failing: rf-13 (wording), rf-15 (no shop check), rf-19 (refund on an unpaid order).
+- Natural language needs a real model; the current brain only handles fixed phrasings.
+- Future AGI and WhatsApp are not connected yet.
+- Speaker note: "Next: connect WhatsApp and a model, with the owner still in the loop."

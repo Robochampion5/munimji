@@ -1,115 +1,143 @@
 # ShopPilot
 
-ShopPilot is a WhatsApp assistant for small shop owners. It tracks customer payment promises, drafts follow-ups, guards refunds and charges, and asks the owner before anything risky.
+**Track 1: Real business problems.** A WhatsApp assistant for small shop owners that tracks customer payment promises, drafts follow-ups, guards refunds and charges, and asks the owner before anything risky.
 
-**This is Phase 0-1, offline only.** No API keys, no real model calls, no real WhatsApp, no real money, no Future AGI tracing or evals. Charges and refunds go to a sandbox ledger file. The "brain" is rule-based.
+## The problem
+
+Small shop owners chase late payments by hand over WhatsApp, and they lose track of who promised what and by when. Refunds and card charges are done in a hurry, so a typo or a retry can refund too much or charge a customer twice. An AI helper that acts on its own makes this worse, because one wrong tool call moves real money or messages a customer who asked to be left alone.
+
+## What it does
+
+- **Tracks promises.** A customer says "I will pay $20 for ord-5 by 2026-12-30" and confirms with "yes". ShopPilot stores the promise.
+- **Drafts follow-ups.** A nightly job finds overdue promises and drafts a reminder for each. It sends nothing. The owner approves or denies each draft, and only then does it go out.
+- **Guards refunds and charges.** The owner can type "refund ord-2 20" or "Please refund $30 on ord-2". The request is checked and queued. Money moves only after the owner approves it, and only in a sandbox ledger.
+- **Remembers and forgets.** It stores customer preferences ("do not message me about payments") and can erase a customer with a proof file.
+
+## Honest status
+
+The "brain" is a **rule-based offline stand-in for a language model**. **No model keys, no API keys and no network are needed or used.** WhatsApp is not connected (the adapter exists but is off and was only tested with a fake fetch). Money never moves: payments go to a sandbox ledger file. Everything below runs on a laptop with no accounts.
+
+## Architecture
+
+```
+ owner / customer message (CLI `chat`, or WhatsApp webhook when enabled)
+          |
+   pairing gate ----- unknown number gets a one-time code; owner must approve it
+          |
+   brain (rule-based, offline) --- parses the message, picks ONE tool call
+          |
+   default-deny firewall ---- every tool needs a rule; send_message / issue_refund / charge_card are never callable
+          |
+   tools: lookup_order, lookup_promise, record_promise, request_refund, request_charge, queue_followup ...
+          |                                   reads stored records only
+   request-time guard ---- whole-cent limits, pending + completed money, duplicate keys
+          |
+   approval inbox  (pending -> approved | denied -> executed | failed)   <- the owner decides: `approve` / `deny`
+          |
+   payment saga (journaled, idempotent) ---> sandbox bank + ledger        (Omega durable-task journal)
+```
+
+Built on Omega (`@omega/core`, `@omega/memory`, `@omega/gateway`) for the agent loop, tool firewall, durable saga journal, eval runner and memory erasure. Source is in `shoppilot-app/src`; see "Source map" below.
+
+## Safeguards
+
+- **Owner approval before any money moves.** `request_refund` and `request_charge` only queue an inbox item. Nothing runs until `approve <id>`. Follow-up messages work the same way.
+- **Never charges twice.** Every payment is a journaled saga keyed by an idempotency key (keyless requests get a key derived from kind, order and amount). A repeated key is blocked, a keyless repeat of a waiting request is refused, and a process killed mid-payment resumes without a second bank call. Demo step 7 kills a charge with SIGKILL and ends with exactly one bank charge.
+- **Refund and charge limits in whole cents.** A payment cannot exceed the order total, counting money already moved plus other approved requests and earlier pending ones. The check runs when the request is queued and again at approval. 33.33 + 66.67 on a 100.00 order is allowed; 33.33 + 66.68 is refused.
+- **Opt-out respected.** A follow-up is skipped when the customer has a stored do-not-contact preference. Reworded variants match ("Do not message me about payments", "Please stop texting me about money"). It is also skipped for a paid order, a promise not yet due, a pending draft already waiting, and after three follow-ups.
+- **Default-deny tools.** The three direct tools (`send_message`, `issue_refund`, `charge_card`) are denied for every role. A customer cannot trigger refunds or charges, even by claiming to be the owner.
+- **Sandbox only.** `PAYMENTS_MODE=live` selects an adapter that throws before any call, and requests in that mode are refused. A test proves no network call happens otherwise.
+
+## How the agent avoids hallucinating
+
+Answers and decisions come from stored records read through tools, not from free text. An unknown order or promise id returns not-found (or a refusal) and nothing is queued. Amounts, order ids and keys are parsed in code by a deterministic parser, never inferred. If a message is ambiguous (two orders, no amount, two amounts, refund and charge together), the assistant asks a clarifying question and takes no action. Because the brain is rule-based, there is no model to hallucinate in this build. With a real model later, the same tools, firewall and guards would still bound what it can do.
 
 ## Setup from a clean clone
 
-ShopPilot uses Omega (`./vendor/omega`). It is not a submodule. The `vendor/` folder is gitignored, so clone and build Omega yourself:
+Requirements: git, Node 22 or newer (tested on 25.9.0), pnpm 10.12.1 (`corepack enable && corepack prepare pnpm@10.12.1 --activate`). No API keys.
+
+`vendor/` is gitignored, so Omega is not in this repo. `scripts/setup.sh` clones it, checks out the commit ShopPilot was tested with (`d8e4dbfb`), builds the three packages it links, and installs the app:
 
 ```sh
 git clone <this-repo> shoppilot && cd shoppilot
-git clone <omega-repo-url> vendor/omega    # then build it with pnpm 10.12.1
-cd shoppilot-app
-pnpm install        # links @omega/core, @omega/memory, @omega/gateway from ../vendor/omega/packages
-pnpm test           # 28 tests, about 2 s, no keys needed
-pnpm evals          # 41 offline eval cases, see EVALS.md
-pnpm demo           # offline end-to-end run
+./scripts/setup.sh
 ```
 
-Requirements: node 22 or newer (verified on v25.9.0), pnpm 10.12.1, git. The Omega cookbooks and their tests are logged in `SETUP_LOG.md`.
-
-Phase 1 needs no `.env`. When you need WhatsApp values, copy `.env.example` to `shoppilot-app/.env`. The CLI loads `.env` from the current directory and from the project root. Both paths are gitignored.
-
-## Offline demo
-
-`pnpm demo` (same as `node src/cli.mjs demo`) runs in a throwaway temp dir, not in `.state`. It prints eight steps and ends with a RUN LOG (one PASS/FAIL line per step):
-
-1. A stranger messages the bot and gets a pairing code.
-2. The owner approves the code.
-3. A customer makes a $20 promise due 2026-12-18 and confirms it.
-4. The nightly job on 2026-12-20 finds overdue promises and drafts follow-ups. Nothing is sent. A second run the same night is skipped.
-5. The owner approves one follow-up. It goes to the mock channel.
-6. A $60 refund on a $45 order is refused. A $40 refund is approved and paid in the sandbox. A second request with the same idempotency key is refused.
-7. A $50 charge is killed with SIGKILL right after the sandbox bank call. The retry is `in_flight`, recovery resumes it, and a further retry is `duplicate_blocked`. The bank holds one charge.
-8. Customer memory is written, then erased, and a proof file is written.
-
-## CLI
-
-Run commands from `shoppilot-app/`. Set `SHOPPILOT_STATE` to a directory outside the repo while you experiment. The examples below assume that.
+Manual equivalent:
 
 ```sh
-export SHOPPILOT_STATE=/tmp/shoppilot-try
-node src/cli.mjs seed                          # load data/seed.json (3 shops, 20 customers, 30 orders, 10 promises, 5 refund requests)
-node src/cli.mjs inbox [--status refused]      # list inbox items (default: pending)
-node src/cli.mjs approve inb-1                 # run a pending item: send a follow-up, or run a sandbox payment
-node src/cli.mjs deny inb-4                    # deny a pending item
-node src/cli.mjs nightly [--now 2026-12-21T02:00:00Z]   # overdue job, at most once per day
-node src/cli.mjs pair list                     # pending pairing codes
-node src/cli.mjs pair approve FUNFGX --customer cust-2  # link a stranger's number to a customer
-node src/cli.mjs chat 15550000001 "refund ord-2 60 key-1"   # offline inbound message, same path as WhatsApp
-node src/cli.mjs chat 15550001002 "I will pay $20 for ord-5 by 2026-12-30"
-node src/cli.mjs chat 15550001002 "yes"       # confirms the latest pending promise
-node src/cli.mjs erase cust-2                  # customer id, phone, or name; writes a proof file
-node src/cli.mjs serve [--port 8787]           # read-only pending-approvals page on 127.0.0.1
-node src/cli.mjs whatsapp [--port 8788]        # webhook server; prints missing vars and exits 1 until configured
-node src/cli.mjs demo                          # same as pnpm demo
+git clone https://github.com/future-agi/omega vendor/omega
+git -C vendor/omega checkout d8e4dbfb847111f078f018ba21dc39003357c0eb
+(cd vendor/omega && pnpm install --frozen-lockfile && pnpm --filter @omega/core... --filter @omega/memory... --filter @omega/gateway... build)
+(cd shoppilot-app && pnpm install)
 ```
 
-Chat syntax: owners send `refund <ord-id> <amount> <idempotencyKey>` or `charge <ord-id> <amount> <idempotencyKey>`. Anything else from an owner gets the command help. Customers send `I will pay $<amount> for <ord-id> by <YYYY-MM-DD>`, `yes`, or `I prefer ...`.
+The Omega cookbooks used as references and their offline test results are in `SETUP_LOG.md`.
 
-Environment variables:
+## Run it
 
-- `SHOPPILOT_STATE`: state directory. Default is `shoppilot-app/.state`, which is gitignored.
-- `SHOPPILOT_NOW`: ISO time used as "now" for all commands. `--now` overrides it.
-- `PAYMENTS_MODE`: unset means sandbox. Only `live` is special, and it has no processor (see Safety model).
-- `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`: all four are needed to enable WhatsApp.
-
-Nightly cron line (02:00 daily, output appended to a log):
+From `shoppilot-app/`:
 
 ```sh
-0 2 * * * cd /path/to/shoppilot/shoppilot-app && SHOPPILOT_STATE=/path/to/state node src/cli.mjs nightly >> /path/to/state/nightly.log 2>&1
+pnpm test     # 52 tests, a few seconds, no keys
+pnpm demo     # 8-step offline demo, ends with a RUN LOG (one PASS/FAIL line per step)
+pnpm evals    # 41 offline eval cases scored with Omega's evaluate(); prints pass rate and per-category scores
 ```
 
-The job is safe to repeat: `nightly.json` records `lastEpoch`, so later runs the same day do nothing.
+The demo runs in a throwaway temp dir. Its steps: pairing code, owner approval, promise made and confirmed, nightly follow-up drafted (nothing sent), owner approves and it goes out on the mock channel, over-total refund refused plus a valid refund paid in the sandbox plus a duplicate key refused, a charge killed mid-saga and recovered with one bank charge, and customer memory erased with a proof file.
 
-## Architecture (`shoppilot-app/src`)
+### Try the CLI
 
-- `cli.mjs`: command entry point. Loads `.env` from the current directory and the project root if present.
-- `app.mjs`: wires state, inbox, payments, memory, promises and the channel. `approve` and `deny` live here. Refund and charge requests get a fast check before queueing.
-- `store.mjs`: state directory and JSON / JSONL helpers.
-- `brain.mjs`: rule-based stand-in for the model. Runs through `runAgent`, so the firewall applies.
-- `firewall.mjs`: `RULES` table and default-deny authorizer for every tool.
-- `gateway.mjs`: pairing gate. Owners are linked from seed data. Strangers get a code.
-- `inbox.mjs`: approval inbox. Items go pending, then approved or denied, then executed or failed. Refused items are stored at queue time.
-- `promises.mjs`: promise store (`pending_confirmation`, `confirmed`, `overdue`).
-- `nightly.mjs`: overdue job. Drafts at most three follow-ups per promise.
-- `payments.mjs`: payment guard (`checkPayment`), sandbox adapter, and the journaled saga.
-- `memory.mjs`: customer preferences and erasure with proof.
-- `channel.mjs`: mock outbound channel. Writes `outbox.jsonl`.
-- `whatsapp.mjs`: WhatsApp webhook server. Disabled until all four vars are set.
-- `web.mjs`: read-only pending-approvals page.
-- `demo.mjs`, `crash-child.mjs`: offline demo, and the crash injector the demo and tests use.
-- `data/seed.json`: synthetic data. See `data/README.md`.
-- `test/`: `firewall.test.mjs`, `payments.test.mjs`, `integration.test.mjs`.
+```sh
+export SHOPPILOT_STATE=/tmp/shoppilot-try          # keep experiments out of the repo
+node src/cli.mjs seed                              # 3 shops, 20 customers, 30 orders, 10 promises, 5 refund requests
+node src/cli.mjs chat 15550000001 "refund ord-2 60 key-1"     # owner message; ends up queued or refused, never paid
+node src/cli.mjs chat 15550000001 "Please refund \$30 on ord-3"  # keyless: key is derived
+node src/cli.mjs inbox                             # pending items (add --status refused to see refusals)
+node src/cli.mjs approve inb-1                     # run a pending item (sandbox payment or mock send)
+node src/cli.mjs deny inb-2
+node src/cli.mjs nightly --now 2026-12-21T02:00:00Z   # drafts follow-ups; at most once per day
+node src/cli.mjs erase cust-2                      # erase a customer, writes a proof file
+node src/cli.mjs serve                             # read-only pending-approvals page on 127.0.0.1:8787
+```
 
-## Safety model
+Owner chat accepts `refund ord-N 20 key`, `Please refund $30 on ord-N`, `charge ord-N for $50`, and negative or zero amounts (which are refused by the guard). Customers send `I will pay $<amount> for <ord-id> by <YYYY-MM-DD>`, `yes`, or `I prefer ...`. Optional env: `SHOPPILOT_STATE`, `SHOPPILOT_NOW`. `.env.example` lists the WhatsApp variables; none are needed, and `PAYMENTS_MODE` must stay unset.
 
-- **Default-deny firewall.** Every tool needs a `RULES` entry, or it is denied. `send_message`, `issue_refund` and `charge_card` are always denied. Money and messages only go through `request_refund`, `request_charge` and `queue_followup`, which queue items.
-- **Approval inbox.** Follow-ups, refunds and charges never run on their own. Only `shoppilot approve <id>` runs them.
-- **Payment guard.** Refunds or charges over the order total are refused, and again inside the saga. A repeated idempotency key is blocked, including after a crash.
-- **Sandbox only.** The only adapter in Phase 1 writes to `payments/bank.jsonl`. `PAYMENTS_MODE=live` selects a live adapter that throws `PaymentsLiveDisabled` before any call. A payment request in live mode is refused with that reason, so the item ends as `failed` with a clear message. A test proves no network call happens unless `PAYMENTS_MODE=live` is set.
-- **WhatsApp off by default.** It stays disabled until all four `WHATSAPP_*` vars are set. Every POST is checked for an HMAC signature before decoding (bad signature returns 401). The GET challenge is checked against the verify token (wrong token returns 403).
-- **Pairing gate.** An unknown number gets a one-time code. The agent does not run for it until the owner runs `pair approve`.
+## Evals
 
-## Known shortcuts
+41 cases (promise follow-ups, refund decisions, duplicate charges), each with its order record as source context. They run through Omega's eval mechanism (`createOmega(...).evaluate`, cookbook 55) with no model: tool-call judges plus a check of the queued inbox record. Cases were written before scoring and were never edited to fit the code; fixes changed rules.
 
-- Plain JSON files, not SQLite. No file locking, so run one process at a time.
-- Rule-based offline brain (`brain.mjs`), not an LLM.
-- Promise confirmation is a state machine (`pending_confirmation` to `confirmed` on "yes"), not the Omega wait-node workflow from cookbook 38.
-- The nightly job is a plain function with `lastEpoch` bookkeeping, not `omega durable-task due-run`.
-- The inbox is our own JSON store, not Omega's PermissionController.
-- Ledger settled totals are not used in the fast check. The saga re-checks them at execution.
+| | Before | After Phase 2 | After Phase 3 |
+|---|---|---|---|
+| Pass rate | 20/41 (48.8%) | 26/41 (63.4%) | **38/41 (92.7%)** |
+| promise_followup | 9/13 | 9/13 | 13/13 |
+| refund_decision | 8/19 | 11/19 | 16/19 |
+| duplicate_charge | 3/9 | 6/9 | 9/9 |
 
-Future AGI tracing and evals are Phase 2 and are not in this repo yet.
+No money moved during any eval run. Detail, causes and raw results: `EVALS.md`, `shoppilot-app/evals/results/`.
+
+## Known limitations
+
+Still failing evals (3 of 41):
+
+| Case | Why it fails |
+|---|---|
+| rf-13 | Refund on a non-existent order is refused, but the reason says "unknown order" where the case expects "not found". |
+| rf-15 | An owner of shop-1 can queue a refund on a shop-2 order. Nothing checks which shop the owner belongs to. |
+| rf-19 | A refund on an unpaid order is queued, because the guard never reads the order status. |
+
+Other limits:
+
+- The brain is rule-based. Free-form language beyond the supported patterns gets a "Commands" hint or a clarifying question. A real model is the next step and needs a model key (not used here).
+- The opt-out check is two regexes (a "stop / do not / never" word plus a contact word), not a classifier, so unusual phrasings can slip through.
+- Two different explicit keys with the same amount are not treated as duplicates, since an explicit key states intent. Only keyless repeats are.
+- When two pending requests compete for the same order total, the earlier-queued one wins and the later is refused at approval.
+- State is plain JSON files with no file locking: run one process at a time.
+- The inbox is ShopPilot's own JSON store, not Omega's PermissionController; promise confirmation is a state machine, not Omega's wait-node workflow; the nightly job is a plain function with once-per-night bookkeeping.
+- The WhatsApp adapter has never run against Meta. Future AGI tracing is not integrated.
+
+## Source map (`shoppilot-app/`)
+
+`src/`: `cli.mjs` (commands), `app.mjs` (wiring, request guard, approve/deny), `brain.mjs` + `parse.mjs` (offline rule-based brain and owner-command parser), `firewall.mjs` (tools and rules), `followup.mjs` (when to nudge), `inbox.mjs`, `promises.mjs`, `nightly.mjs`, `payments.mjs` (guard and saga), `memory.mjs`, `gateway.mjs` (pairing), `channel.mjs` (mock outbox), `whatsapp.mjs` (off by default), `web.mjs`, `demo.mjs`, `crash-child.mjs`. `evals/`: `cases.json`, `run.mjs`, `results/`. `test/`: payments, firewall, integration, execution guard, parser, follow-up and eval tests. `data/seed.json`: synthetic data.
+
+Further docs: `DEMO.md` (video script), `SLIDES_OUTLINE.md`, `EVALS.md`, `STATUS.md`, `SETUP_LOG.md`.
