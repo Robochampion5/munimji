@@ -33,8 +33,9 @@ export function checkPayment(kind, { order, amountUsd, settledUsd = 0 }) {
   if (!order) return "unknown order";
   if (!(Number.isFinite(amountUsd) && amountUsd > 0)) return "amount must be a positive number";
   if (amountUsd > order.totalUsd) return `${kind} of $${amountUsd} exceeds the order total of $${order.totalUsd}`;
-  if (settledUsd + amountUsd > order.totalUsd) {
-    return `${kind} of $${amountUsd} plus $${settledUsd} already ${kind}ed exceeds the order total of $${order.totalUsd}`;
+  // Whole cents, so 33.33 + 66.67 is exactly 100.00 and 33.33 + 66.68 is a cent over.
+  if (Math.round((settledUsd + amountUsd) * 100) > Math.round(order.totalUsd * 100)) {
+    return `${kind} of $${amountUsd} plus $${+settledUsd.toFixed(2)} already ${kind === "charge" ? "charged" : "refunded"} exceeds the order total of $${order.totalUsd}`;
   }
   return null;
 }
@@ -103,5 +104,6 @@ export function createPayments({ dir, adapter = createPaymentAdapter({ dir }), g
     return { ok: true, status: records.length ? "resumed" : kind === "charge" ? "charged" : "refunded", receipt: run.steps.at(-1).result, replayed: run.steps.filter((s) => s.replayed).map((s) => s.stepId) };
   }
 
-  return { adapter, journal, charge: (r, o) => pay("charge", r, o), refund: (r, o) => pay("refund", r, o) };
+  const keyUsed = (kind, key) => ledger.all().find((e) => e.kind === kind && e.key === key);
+  return { adapter, journal, settled, keyUsed, charge: (r, o) => pay("charge", r, o), refund: (r, o) => pay("refund", r, o) };
 }

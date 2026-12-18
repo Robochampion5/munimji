@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APP_ROOT, jsonFile, stateDir } from "./store.mjs";
 import { createInbox } from "./inbox.mjs";
-import { createPayments } from "./payments.mjs";
+import { checkPayment, createPayments } from "./payments.mjs";
 import { createMemory } from "./memory.mjs";
 import { createPromises } from "./promises.mjs";
 import { createMockChannel } from "./channel.mjs";
@@ -20,10 +20,12 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     data: () => data.read(),
     order: (id) => data.read().orders.find((o) => o.id === id),
     customer: (ref) => data.read().customers.find((c) => [c.id, c.phone, c.name.toLowerCase()].includes(String(ref).toLowerCase()) || c.name === ref),
+    // Replace the shop data (shops, customers, orders, refundRequests). Used by seed() and by the evals.
+    load: (rest) => data.write({ refundRequests: [], ...rest }),
     seed() {
       const seed = JSON.parse(readFileSync(join(APP_ROOT, "data", "seed.json"), "utf8"));
       const { promises, ...rest } = seed;
-      data.write(rest);
+      app.load(rest);
       app.promises.seed(promises.map((p) => ({ followups: 0, ...p })));
       return { shops: rest.shops.length, customers: rest.customers.length, orders: rest.orders.length, promises: promises.length, refundRequests: rest.refundRequests.length };
     }
@@ -35,8 +37,11 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     const { orderId, amountUsd, idempotencyKey } = req;
     const dup = app.inbox.list().find((i) => i.kind === kind && i.payload.idempotencyKey === idempotencyKey && i.status !== "denied" && i.status !== "refused");
     if (dup) return app.inbox.add({ kind, status: "refused", summary: `${kind} $${amountUsd} on ${orderId}`, payload: req, reason: `duplicate of ${dup.id} (same idempotency key)` });
-    const ledgerSettled = 0; // the saga re-checks cumulative totals at execution; this is the fast path for obvious violations
-    const reason = checkFast(kind, app.order(orderId), amountUsd, ledgerSettled);
+    const used = app.payments.keyUsed(kind, idempotencyKey);
+    if (used) return app.inbox.add({ kind, status: "refused", summary: `${kind} $${amountUsd} on ${orderId}`, payload: req, reason: `duplicate: key ${idempotencyKey} already completed` });
+    // Money already moved (ledger) plus requests still waiting for approval, so two pending refunds can't add up past the total.
+    const waiting = app.inbox.list().filter((i) => i.kind === kind && ["pending", "approved"].includes(i.status) && i.payload.orderId === orderId).reduce((t, i) => t + i.payload.amountUsd, 0);
+    const reason = checkPayment(kind, { order: app.order(orderId), amountUsd, settledUsd: app.payments.settled(kind, orderId) + waiting });
     if (reason) return app.inbox.add({ kind, status: "refused", summary: `${kind} $${amountUsd} on ${orderId}`, payload: req, reason });
     return app.inbox.add({ kind, summary: `${kind} $${amountUsd} on ${orderId}`, payload: req });
   };
@@ -60,9 +65,4 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
   };
   app.deny = (id) => app.inbox.decide(id, "denied");
   return app;
-}
-
-import { checkPayment } from "./payments.mjs";
-function checkFast(kind, order, amountUsd, settledUsd) {
-  return checkPayment(kind, { order, amountUsd, settledUsd });
 }

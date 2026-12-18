@@ -3,6 +3,7 @@
 import { runAgent } from "@omega/core";
 import { functionModel, toolOutputs } from "@omega/core/testing";
 import { createFirewall, createTools } from "./firewall.mjs";
+import { decideFollowup, draftFollowup } from "./followup.mjs";
 
 const num = (s) => Number(s);
 export function plan(text, role) {
@@ -29,20 +30,40 @@ const say = (name, out) => {
   return out.status === "refused" ? `Refused: ${out.reason}` : `Queued as ${out.inboxId}; waiting for owner approval.`;
 };
 
-export async function think(app, { role, customerId, text, sessionId }) {
-  const call = plan(text, role);
-  const model = functionModel({
-    id: "offline-rules",
-    respond: (request) => {
-      const outs = toolOutputs(request);
-      if (outs.length) {
-        const o = outs.at(-1);
-        // A firewall denial comes back as { error: "pre-action authorization denied", reason }.
-        return { content: o.output?.error === "pre-action authorization denied" ? `Not allowed: ${o.output.reason}` : say(o.name, o.output) };
-      }
-      return call ? { content: "", toolCalls: [{ id: "c1", name: call.name, arguments: call.arguments }] } : { content: role === "owner" ? "Commands: refund|charge <order> <amount> <key>." : "I can record a payment promise (e.g. \"I will pay $40 for ord-5 by 2026-12-30\") or a preference." };
+const toolCall = (name, args) => ({ content: "", toolCalls: [{ id: `c-${name}`, name, arguments: args }] });
+// A firewall denial comes back as { error: "pre-action authorization denied", reason }.
+const denial = (o) => (o?.error === "pre-action authorization denied" ? `Not allowed: ${o.reason}` : undefined);
+const userText = (request) => String(request.messages.findLast((m) => m.role === "user")?.content ?? "");
+
+// The system role is the nightly drafter: look the promise up, decide, then queue a draft or say why not.
+function respondSystem(request, { epoch }) {
+  const last = toolOutputs(request).at(-1);
+  if (!last) return toolCall("lookup_promise", { promiseId: /prm-\d+/i.exec(userText(request))?.[0].toLowerCase() ?? "unknown" });
+  const denied = denial(last.output);
+  if (denied) return { content: denied };
+  if (last.name === "queue_followup") return { content: `Drafted follow-up ${last.output.queued}; waiting for owner approval.` };
+  const d = decideFollowup(last.output);
+  if (!d.send) return { content: `No follow-up: ${d.reason}.` };
+  return toolCall("queue_followup", { promiseId: last.output.promise.id, text: draftFollowup(last.output), epoch });
+}
+
+export function respondFor(role, { epoch } = {}) {
+  return (request) => {
+    if (role === "system") return respondSystem(request, { epoch });
+    const outs = toolOutputs(request);
+    if (outs.length) {
+      const o = outs.at(-1);
+      return { content: denial(o.output) ?? say(o.name, o.output) };
     }
-  });
+    const call = plan(userText(request), role);
+    return call
+      ? toolCall(call.name, call.arguments)
+      : { content: role === "owner" ? "Commands: refund|charge <order> <amount> <key>." : "I can record a payment promise (e.g. \"I will pay $40 for ord-5 by 2026-12-30\") or a preference." };
+  };
+}
+
+export async function think(app, { role, customerId, text, sessionId, epoch }) {
+  const model = functionModel({ id: "offline-rules", respond: respondFor(role, { epoch }) });
   const result = await runAgent(
     { id: "shoppilot", name: "ShopPilot", instructions: "Help the shop and its customers. Use tools; never act directly.", model: model.id, tools: createTools(app, { customerId }) },
     text,

@@ -7,7 +7,8 @@
   "bin": { "shoppilot": "./src/cli.mjs" },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "demo": "node src/cli.mjs demo"
+    "demo": "node src/cli.mjs demo",
+    "evals": "node evals/run.mjs"
   },
   "dependencies": {
     "@omega/core": "link:../vendor/omega/packages/core",

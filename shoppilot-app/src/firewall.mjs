@@ -8,6 +8,7 @@ export const RULES = {
   record_promise: { roles: ["customer"] },
   confirm_promise: { roles: ["customer"] },
   remember_preference: { roles: ["customer"] },
+  lookup_promise: { roles: ["owner", "system"] },
   queue_followup: { roles: ["owner", "system"] },
   request_refund: { roles: ["owner"] },
   request_charge: { roles: ["owner"] },
@@ -36,6 +37,18 @@ export function createTools(app, { customerId } = {}) {
   return [
     tool({ name: "lookup_order", description: "Look up an order.", inputSchema: { orderId: "string" }, annotations: { readOnly: true },
       execute: ({ orderId }) => app.order(orderId) ?? { error: "not found" } }),
+    tool({ name: "lookup_promise", description: "Facts about a promise: the promise, its order, the customer, stored preferences and waiting follow-ups.", inputSchema: { promiseId: "string" }, annotations: { readOnly: true },
+      execute: async ({ promiseId }) => {
+        const today = app.now().toISOString().slice(0, 10);
+        const promise = app.promises.get(promiseId);
+        if (!promise) return { promise: null, today };
+        return {
+          promise, customer: app.customer(promise.customerId), order: app.order(promise.orderId) ?? null,
+          preferences: (await app.memory.recall(promise.customerId)).map((r) => r.content),
+          pendingFollowups: app.inbox.list("pending").filter((i) => i.kind === "followup" && i.payload.promiseId === promiseId).length,
+          today
+        };
+      } }),
     tool({ name: "record_promise", description: "Record the customer's promise to pay.",
       inputSchema: { orderId: "string", amountUsd: "number", promisedBy: "string" },
       execute: ({ orderId, amountUsd, promisedBy }) => {
@@ -53,6 +66,7 @@ export function createTools(app, { customerId } = {}) {
       execute: ({ promiseId, text, epoch }) => {
         const p = app.promises.get(promiseId);
         if (!p) return { error: "no such promise" };
+        app.promises.update(p.id, { status: "overdue" });
         const item = app.inbox.add({ kind: "followup", summary: `follow-up to ${p.customerId} for ${p.id}`, payload: { promiseId, customerId: p.customerId, text, epoch } });
         return { queued: item.id };
       } }),

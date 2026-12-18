@@ -13,7 +13,8 @@ git clone <this-repo> shoppilot && cd shoppilot
 git clone <omega-repo-url> vendor/omega    # then build it with pnpm 10.12.1
 cd shoppilot-app
 pnpm install        # links @omega/core, @omega/memory, @omega/gateway from ../vendor/omega/packages
-pnpm test           # 25 tests, about 2 s, no keys needed
+pnpm test           # 28 tests, about 2 s, no keys needed
+pnpm evals          # 41 offline eval cases, see EVALS.md
 pnpm demo           # offline end-to-end run
 ```
 
@@ -23,7 +24,7 @@ Phase 1 needs no `.env`. When you need WhatsApp values, copy `.env.example` to `
 
 ## Offline demo
 
-`pnpm demo` (same as `node src/cli.mjs demo`) runs in a throwaway temp dir, not in `.state`. It prints eight steps:
+`pnpm demo` (same as `node src/cli.mjs demo`) runs in a throwaway temp dir, not in `.state`. It prints eight steps and ends with a RUN LOG (one PASS/FAIL line per step):
 
 1. A stranger messages the bot and gets a pairing code.
 2. The owner approves the code.

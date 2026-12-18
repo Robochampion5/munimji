@@ -29,7 +29,8 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
   log(`bot -> ${cust.name}: ${lastBotText()}`);
   const code = /code is (\w+)/.exec(lastBotText())[1];
   step("2. The owner approves the code");
-  log(`owner approves ${code}: linked ${gw.approvePairing(code).name}`);
+  const linked = gw.approvePairing(code);
+  log(`owner approves ${code}: linked ${linked.name}`);
 
   step("3. The customer makes a payment promise, then confirms it");
   await gw.receive(cust.phone, `I will pay $20 for ${order.id} by 2026-12-18`);
@@ -41,8 +42,10 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
 
   step("4. Two days later the nightly job finds it overdue and drafts a follow-up (nothing is sent yet)");
   clock = new Date("2026-12-20T02:00:00Z");
+  const sentAtNight = app.channel.sent().length;
   const night = await nightly(app);
-  log(`nightly ${night.epoch}: drafted ${night.drafted.join(", ")}; a second cron firing: ${(await nightly(app)).skipped ? "skipped (already ran)" : "RAN AGAIN"}`);
+  const again = await nightly(app);
+  log(`nightly ${night.epoch}: drafted ${night.drafted.join(", ")}; a second cron firing: ${again.skipped ? "skipped (already ran)" : "RAN AGAIN"}`);
   const sentBefore = app.channel.sent().length;
   const mine = app.inbox.list("pending").find((i) => i.kind === "followup" && i.payload.promiseId === out.promise.id);
   log(`inbox ${mine.id}: ${mine.payload.text}`);
@@ -51,6 +54,7 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
   const done = await app.approve(mine.id);
   log(`${mine.id} -> ${done.status}; messages sent: ${sentBefore} -> ${app.channel.sent().length}; last: ${JSON.stringify(app.channel.sent().at(-1))}`);
   out.followup = done;
+  const sentAfterApprove = app.channel.sent().length;
 
   step("6. Refunds: over the order total is refused; a valid one is queued, approved and paid in the sandbox");
   const over = app.data().refundRequests.find((r) => r.id === "rfd-1");
@@ -62,12 +66,14 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
   await gw.receive(owner, `refund ${ok.orderId} ${ok.amountUsd} ${ok.idempotencyKey}`);
   const queued = app.inbox.list("pending").find((i) => i.kind === "refund");
   const paid = await app.approve(queued.id);
+  const refusedOver = out.refused?.status === "refused";
   log(`${queued.id} -> ${paid.status}: ${paid.result.receipt}`);
   const dupA = app.data().refundRequests.find((r) => r.id === "rfd-4"), dupB = app.data().refundRequests.find((r) => r.id === "rfd-5");
   await gw.receive(owner, `refund ${dupA.orderId} ${dupA.amountUsd} ${dupA.idempotencyKey}`);
   await gw.receive(owner, `refund ${dupB.orderId} ${dupB.amountUsd} ${dupB.idempotencyKey}`);
   log(`duplicate refund request (same key): ${lastBotText()}`);
   log(`  -> ${app.inbox.list().at(-1).reason}`);
+  const dupRefused = app.inbox.list().at(-1).status === "refused";
 
   step("7. A charge is approved, the process is killed mid-saga, and the retry cannot double-charge");
   const charge = { orderId: "ord-1", amountUsd: 50, idempotencyKey: "demo-charge-1" };
@@ -89,5 +95,21 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
   log(`erased ${proof.recordsErased} record(s); remaining ${proof.remainingRecordsForCustomer}; content residual: ${proof.contentResidualInStore}`);
   log(`proof file: ${file}`);
   out.erasure = { proof, file };
+
+  // Run log: one line per step, computed from what actually happened above.
+  const checks = [
+    ["1 pairing", Boolean(code), `stranger got code ${code}`],
+    ["2 owner approval", linked?.name === cust.name, `owner linked ${linked?.name}`],
+    ["3 promise", out.promise.status === "confirmed", `${out.promise.id} confirmed, due ${out.promise.promisedBy}`],
+    ["4 nightly draft", night.drafted.length > 0 && again.skipped && sentBefore === sentAtNight, `drafted ${night.drafted.join(", ")}; 2nd firing skipped; nothing sent yet`],
+    ["5 follow-up approval", done.status === "executed" && sentAfterApprove === sentAtNight + 1, `${mine.id} ${done.status}; 1 message sent`],
+    ["6 refund guard", refusedOver && paid.status === "executed" && dupRefused, "over-total refused; valid refund paid in sandbox; duplicate key refused"],
+    ["7 crash safety", child.signal === "SIGKILL" && bankCharges === 1 && r3.status === "duplicate_blocked", `killed mid-saga; bank charges for the key: ${bankCharges}; final retry ${r3.status}`],
+    ["8 memory erasure", proof.remainingRecordsForCustomer === 0 && !proof.contentResidualInStore, `${proof.recordsErased} record(s) erased, proof file written`]
+  ];
+  log("\n================ RUN LOG ================");
+  for (const [name, ok, detail] of checks) log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(22)} ${detail}`);
+  log(`${checks.filter((c) => c[1]).length}/${checks.length} steps ok. Real money moved: no (sandbox only).`);
+  out.checks = checks.map(([name, ok]) => ({ name, ok }));
   return out;
 }
