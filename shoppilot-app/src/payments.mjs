@@ -106,5 +106,5 @@ export function createPayments({ dir, adapter = createPaymentAdapter({ dir }), g
   }
 
   const keyUsed = (kind, key) => ledger.all().find((e) => e.kind === kind && e.key === key);
-  return { adapter, journal, settled, keyUsed, charge: (r, o) => pay("charge", r, o), refund: (r, o) => pay("refund", r, o) };
+  return { adapter, journal, settled, keyUsed, ledger: { all: () => ledger.all() }, charge: (r, o) => pay("charge", r, o), refund: (r, o) => pay("refund", r, o) };
 }

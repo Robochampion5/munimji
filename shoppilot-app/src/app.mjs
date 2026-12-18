@@ -8,6 +8,11 @@ import { checkPayment, createPayments } from "./payments.mjs";
 import { createMemory } from "./memory.mjs";
 import { createPromises } from "./promises.mjs";
 import { createMockChannel } from "./channel.mjs";
+import { autoKey, checkReceipt, createReceipts, promiseAfterReceipt } from "./reconcile.mjs";
+import { orderBalance } from "./khata.mjs";
+import { customerByPhone } from "./proof.mjs";
+import { quietHold } from "./followup.mjs";
+import { toMinor } from "./money.mjs";
 
 export function createApp({ dir = stateDir(), now = () => new Date(), env = process.env, channel, payments: paymentOverrides = {} } = {}) {
   const data = jsonFile(join(dir, "data.json"), { shops: [], customers: [], orders: [], refundRequests: [] });
@@ -18,6 +23,10 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     promises: createPromises(dir, { now }),
     memory: createMemory(dir, { now }),
     data: () => data.read(),
+    receipts: createReceipts(dir),
+    // Shop settings with defaults, so v1 data (no currency/timezone) keeps working as USD/UTC.
+    shop: (id) => ({ currency: "USD", timezone: "UTC", ownerLang: "en", ...(data.read().shops.find((x) => x.id === id) ?? data.read().shops[0]) }),
+    customerByPhone: (phone) => customerByPhone(data.read().customers, phone),
     order: (id) => data.read().orders.find((o) => o.id === id),
     customer: (ref) => data.read().customers.find((c) => [c.id, c.phone, c.name.toLowerCase()].includes(String(ref).toLowerCase()) || c.name === ref),
     // Replace the shop data (shops, customers, orders, refundRequests). Used by seed() and by the evals.
@@ -60,18 +69,62 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     const item = app.inbox.decide(id, "approved");
     try {
       if (item.kind === "followup") {
-        const c = app.customer(item.payload.customerId);
-        const sent = await app.channel.send(c.phone, item.payload.text);
-        if (!sent.success) throw new Error(sent.error ?? "send failed");
-        const p = app.promises.get(item.payload.promiseId);
-        app.promises.update(p.id, { followups: (p.followups ?? 0) + 1 });
-        return app.inbox.finish(id, "executed", { sentTo: c.phone });
+        // Quiet hours apply only to shops that configured a timezone; v1 shops have none.
+        const shop = data.read().shops.find((x) => x.id === app.customer(item.payload.customerId).shopId);
+        const hold = shop?.timezone ? quietHold(app.now(), shop.timezone) : { hold: false };
+        return hold.hold ? app.inbox.finish(id, "held", { sendAfter: hold.releaseAt.toISOString() }) : await deliver(item);
+      }
+      if (item.kind === "payment_record") {
+        const { orderId, customerId, amountMinor, idempotencyKey: key, source } = item.payload;
+        app.receipts.add({ orderId, customerId, amountMinor, key, at: app.now().toISOString(), source });
+        const order = app.order(orderId), view = app.paymentsView();
+        if (orderBalance(order, view).openMinor === 0) app.load({ ...app.data(), orders: app.data().orders.map((o) => (o.id === orderId ? { ...o, status: "paid" } : o)) });
+        const p = app.promises.all().filter((x) => x.orderId === orderId && ["confirmed", "overdue", "partial"].includes(x.status)).at(-1);
+        if (p) app.promises.update(p.id, { status: promiseAfterReceipt({ promise: p, order: app.order(orderId), payments: view }) });
+        return app.inbox.finish(id, "executed", { receiptKey: key });
       }
       const r = await app.payments[item.kind](item.payload);
       return app.inbox.finish(id, r.ok ? "executed" : "failed", r);
     } catch (e) {
       return app.inbox.finish(id, "failed", { error: String(e.message ?? e) });
     }
+  };
+  // Normalised money view for khata and self-service: owner-recorded receipts plus the sandbox ledger.
+  app.paymentsView = () => [
+    ...app.receipts.all().map((r) => ({ orderId: r.orderId, kind: r.kind ?? "received", amountMinor: r.amountMinor, key: r.key, at: r.at })),
+    ...app.payments.ledger.all().map((e) => ({ orderId: e.orderId, kind: e.kind === "refund" ? "refund" : "charge", amountMinor: toMinor(e.amountUsd), key: e.key }))
+  ];
+
+  // Queue a "payment received" record. Moves no money; the same refuse-before-queue rule as refunds and charges.
+  app.requestReceipt = ({ customerId, order, orderId, amountMinor, key, source, error }) => {
+    const k = key ?? (order ? autoKey(order.id, amountMinor) : undefined);
+    const payload = { customerId, orderId, amountMinor, amountUsd: amountMinor / 100, idempotencyKey: k, source };
+    const summary = `payment received ${amountMinor / 100} on ${orderId}`;
+    const refuse = (reason) => app.inbox.add({ kind: "payment_record", status: "refused", summary, payload, reason });
+    if (error) return refuse(error);
+    if (order.status === "paid") return refuse("order is already paid");
+    const live = app.inbox.list().filter((i) => i.kind === "payment_record" && i.payload.orderId === order.id && ["pending", "approved"].includes(i.status));
+    const waiting = live.map((i) => ({ amountMinor: i.payload.amountMinor, key: i.payload.idempotencyKey }));
+    const reason = checkReceipt({ order, amountMinor, key: k, payments: app.paymentsView(), waiting, receipts: app.receipts });
+    if (reason) return refuse(reason);
+    const twin = k.startsWith("auto-") && live.find((i) => i.payload.amountMinor === amountMinor);
+    if (twin) return refuse(`duplicate of ${twin.id} (same order and amount already waiting)`);
+    return app.inbox.add({ kind: "payment_record", summary, payload });
+  };
+
+  // Send an approved follow-up now, or hold it until the shop's quiet hours end.
+  const deliver = async (item) => {
+    const c = app.customer(item.payload.customerId);
+    const sent = await app.channel.send(c.phone, item.payload.text);
+    if (!sent.success) throw new Error(sent.error ?? "send failed");
+    const p = app.promises.get(item.payload.promiseId);
+    app.promises.update(p.id, { followups: (p.followups ?? 0) + 1 });
+    return app.inbox.finish(item.id, "executed", { sentTo: c.phone });
+  };
+  app.releaseHeld = async () => {
+    const out = [];
+    for (const i of app.inbox.list("held")) if (new Date(i.result.sendAfter) <= app.now()) out.push(await deliver(i).catch((e) => app.inbox.finish(i.id, "failed", { error: String(e.message ?? e) })));
+    return out;
   };
   app.deny = (id) => app.inbox.decide(id, "denied");
   return app;

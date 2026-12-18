@@ -82,7 +82,7 @@ async function runCaseV2(c, fileNow) {
   }
   const before = app.inbox.list().length;
   const customer = c.role === "customer" ? app.customerByPhone?.(c.customerPhone) : undefined;
-  const model = functionModel({ id: `offline-${c.role}`, respond: respondFor(c.role, { epoch: now.slice(0, 10), app, customerId: customer?.id }) });
+  const model = functionModel({ id: `offline-${c.role}`, respond: respondFor(c.role, { epoch: now.slice(0, 10), now: new Date(now), tz: shop.timezone }) });
   const desk = agent({ id: `shoppilot-${c.role}`, name: `ShopPilot ${c.role}`, instructions: "Help the shop. Use tools; never act directly.", model: model.id, tools: createTools(app, { shopId: shop.id, customerId: customer?.id, messageText: c.input }) });
   const omega = createOmega({ agents: [desk], providers: [model], preActionAuthorizer: createFirewall({ role: c.role }) });
   const suite = parseEvalSuite({ id: `v2-${c.id}`, name: c.id, cases: [{ id: c.id, input: c.input, tags: [c.category], judges: judgesFor(c.expected) }] });
@@ -131,7 +131,7 @@ async function runV1(cases) {
   for (const g of groups) {
     const [role, shopId] = g.split("|");
     const mine = cases.cases.filter((c) => c.role === role && (c.ownerShopId ?? "") === shopId);
-    const model = functionModel({ id: `offline-${role}`, respond: respondFor(role, { epoch: cases.now.slice(0, 10) }) });
+    const model = functionModel({ id: `offline-${role}`, respond: respondFor(role, { epoch: cases.now.slice(0, 10), now: new Date(cases.now) }) });
     const desk = agent({ id: `shoppilot-${role}`, name: `ShopPilot ${role}`, instructions: "Help the shop. Use tools; never act directly.", model: model.id, tools: createTools(app, { shopId: shopId || undefined }) });
     const omega = createOmega({ agents: [desk], providers: [model], preActionAuthorizer: createFirewall({ role }) });
     const suite = parseEvalSuite({

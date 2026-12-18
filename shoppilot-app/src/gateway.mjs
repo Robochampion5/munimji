@@ -20,7 +20,7 @@ export function createGateway(app) {
   brain.runTurn = async ({ sessionKey, accountId, text }) => {
     const [role, id] = String(accountId ?? "").split(":");
     if (role !== "owner" && role !== "customer") return "Not authorised.";
-    return think(app, { role, customerId: role === "customer" ? id : undefined, text, sessionId: sessionKey });
+    return think(app, { role, customerId: role === "customer" ? id : undefined, shopId: role === "owner" ? id : undefined, text, sessionId: sessionKey });
   };
   const runner = createGatewayRunner({ brain, gate });
   let n = 0;

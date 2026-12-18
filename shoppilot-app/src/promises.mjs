@@ -9,9 +9,9 @@ export function createPromises(dir, { now = () => new Date() } = {}) {
     all: () => file.read().promises,
     get: (id) => file.read().promises.find((p) => p.id === id),
     seed: (promises) => file.write({ seq: promises.length, promises }),
-    record({ shopId, customerId, orderId, amountUsd, promisedBy }) {
+    record({ shopId, customerId, orderId, amountUsd, promisedBy, status = "pending_confirmation", source }) {
       return file.update((db) => {
-        const p = { id: `prm-${++db.seq}`, shopId, customerId, orderId, amountUsd, madeAt: now().toISOString(), promisedBy, status: "pending_confirmation", followups: 0 };
+        const p = { id: `prm-${++db.seq}`, shopId, customerId, orderId, amountUsd, madeAt: now().toISOString(), promisedBy, status, followups: 0, ...(source && { source }) };
         db.promises.push(p);
         return p;
       });
