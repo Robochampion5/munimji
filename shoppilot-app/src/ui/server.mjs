@@ -1,18 +1,21 @@
 // Local chat simulator HTTP server. Routes only call the sim; all state lives there.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SimError } from "./errors.mjs";
+import { SecError } from "../security/errors.mjs";
+import { parseJsonBody, validateId, validateText } from "../security/limits.mjs";
+import { createRateLimiter } from "../security/ratelimit.mjs";
 
 export { SimError };
 
 const PUBLIC_DIR = fileURLToPath(new URL("../../public/ui/", import.meta.url));
 const MAX_BODY = 16 * 1024;
 const PING_MS = 15_000;
-const ID = /^[\w-]{1,40}$/;
 const INBOX_STATUSES = ["pending", "held", "approved", "executed", "refused", "denied", "failed"];
-const SECURITY = { "x-content-type-options": "nosniff", "cache-control": "no-store" };
+const SECURITY = { "x-content-type-options": "nosniff", "cache-control": "no-store", "referrer-policy": "no-referrer" };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const STATIC = {
   "/": ["index.html", "text/html; charset=utf-8"],
@@ -25,13 +28,13 @@ const ROUTES = [
   ["GET", "/api/health", () => ({ ok: true, mode: "local-simulator", sandbox: true })],
   ["GET", "/api/state", (sim) => sim.state()],
   ["POST", "/api/reset", (sim) => sim.reset()],
-  ["POST", "/api/session/shop", (sim, { body }) => sim.setShop(bodyId(body.shopId))],
-  ["POST", "/api/session/customer", (sim, { body }) => sim.setCustomer(bodyId(body.customerId))],
+  ["POST", "/api/session/shop", (sim, { body }) => sim.setShop(validateId(body.shopId, "shopId"))],
+  ["POST", "/api/session/customer", (sim, { body }) => sim.setCustomer(validateId(body.customerId, "customerId"))],
   ["POST", "/api/clock", (sim, { body }) => sim.setClock(clockOf(body))],
   ["GET", "/api/chat/owner", (sim) => sim.chat("owner")],
   ["GET", "/api/chat/customer", (sim) => sim.chat("customer")],
-  ["POST", "/api/chat/owner", (sim, { body }) => sim.send("owner", textOf(body))],
-  ["POST", "/api/chat/customer", (sim, { body }) => sim.send("customer", textOf(body))],
+  ["POST", "/api/chat/owner", (sim, { body }) => sim.send("owner", validateText(body.text))],
+  ["POST", "/api/chat/customer", (sim, { body }) => sim.send("customer", validateText(body.text))],
   ["GET", "/api/inbox", (sim, { query }) => sim.inbox(statusOf(query.get("status") ?? "open"))],
   ["POST", "/api/inbox/:id/approve", (sim, { id }) => sim.decide(id, "approve")],
   ["POST", "/api/inbox/:id/reject", (sim, { id }) => sim.decide(id, "reject")],
@@ -42,13 +45,17 @@ const ROUTES = [
   ["GET", "/api/trace/:id", (sim, { id }) => sim.trace(id)],
   ["GET", "/api/evals", (sim) => sim.evals()],
   ["GET", "/api/runlog", (sim) => sim.runlog()],
+  ["POST", "/api/runlog", (sim) => sim.rerunRunlog()],
+  ["POST", "/api/customer/erase", (sim, { body }) => sim.erase(validateId(body.customerId, "customerId"))],
   ["GET", "/api/script", (sim) => sim.script()],
 ];
 
-export function createUiServer(sim) {
+// Options: token (fixed token for tests), limiter (per-IP limiter for POSTs; default 120 a minute).
+export function createUiServer(sim, { token = crypto.randomBytes(32).toString("hex"), limiter = createRateLimiter({ limit: 120, windowMs: 60000 }) } = {}) {
   const streams = new Set(); // stop() for each open SSE stream
+  const ctx = { token, limiter };
   const server = http.createServer((req, res) => {
-    route(sim, req, res, streams).catch((err) => fail(res, err));
+    route(sim, req, res, streams, ctx).catch((err) => fail(req, res, err));
   });
   // Ends SSE streams first so server.close() does not wait on them forever.
   const close = server.close;
@@ -56,11 +63,12 @@ export function createUiServer(sim) {
     for (const stop of streams) stop();
     return close.apply(server, args);
   };
+  server.token = token; // for tests only: the page gets it from GET / and nowhere else
   return server;
 }
 
-export function startUi({ sim, port = 4173 }) {
-  const server = createUiServer(sim);
+export function startUi({ sim, port = 4173, token }) {
+  const server = createUiServer(sim, { token });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {
@@ -70,7 +78,7 @@ export function startUi({ sim, port = 4173 }) {
   });
 }
 
-async function route(sim, req, res, streams) {
+async function route(sim, req, res, streams, ctx) {
   const { localPort } = req.socket;
   const hosts = [`127.0.0.1:${localPort}`, `localhost:${localPort}`];
   const origin = req.headers.origin;
@@ -78,11 +86,16 @@ async function route(sim, req, res, streams) {
     return json(res, 403, { error: "forbidden host or origin" });
   }
   if (req.method === "OPTIONS") return json(res, 405, { error: "method not allowed" });
+  if (req.method === "POST") {
+    if (!tokenOk(req.headers["x-shoppilot-token"], ctx.token)) return json(res, 403, { error: "missing or wrong token" });
+    const rl = ctx.limiter.take(req.socket.remoteAddress ?? "unknown");
+    if (!rl.ok) return json(res, 429, { error: "too many requests", code: "rate_limited" }, retryAfter(rl.retryAfterMs));
+  }
 
   const [pathname, qs = ""] = req.url.split("?");
   if (pathname === "/api/events" || Object.hasOwn(STATIC, pathname)) {
     if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
-    return pathname === "/api/events" ? events(sim, res, streams) : serveStatic(res, pathname);
+    return pathname === "/api/events" ? events(sim, res, streams) : serveStatic(res, pathname, ctx.token);
   }
 
   const hits = ROUTES.flatMap(([method, pattern, run]) => {
@@ -91,17 +104,29 @@ async function route(sim, req, res, streams) {
   });
   const hit = hits.find((h) => h.method === req.method);
   if (!hit) return json(res, hits.length ? 405 : 404, { error: hits.length ? "method not allowed" : "not found" });
+  if (hit.params.id !== undefined) validateId(hit.params.id);
 
   let body = {};
   if (hit.method === "POST") {
     const type = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
     if (type !== "application/json") return json(res, 415, { error: "content-type must be application/json" });
-    body = parseBody(await readBody(req));
+    body = parseJsonBody(await readBody(req));
   }
-  if (hit.params.id !== undefined && !ID.test(hit.params.id)) return json(res, 400, { error: "bad id" });
 
   const data = await hit.run(sim, { body, id: hit.params.id, query: new URLSearchParams(qs) });
   json(res, 200, data);
+}
+
+// Constant time compare; a length mismatch is answered without calling timingSafeEqual (which throws).
+function tokenOk(got, want) {
+  if (typeof got !== "string") return false;
+  const a = Buffer.from(got);
+  const b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function retryAfter(ms) {
+  return { "retry-after": String(Math.ceil(ms / 1000)) };
 }
 
 function matchPath(pattern, pathname) {
@@ -116,42 +141,22 @@ function matchPath(pattern, pathname) {
   return params;
 }
 
+// Stops reading at the cap; fail() answers 413 and closes the socket.
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY) return reject(new SimError(413, "body over 16 KB"));
+      if (size > MAX_BODY) {
+        req.pause();
+        return reject(new SecError(413, "body_too_large", "body over 16 KB"));
+      }
       chunks.push(chunk);
     });
     req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
-}
-
-// An empty body counts as {} so clients may omit it on action routes.
-function parseBody(buf) {
-  if (buf.length === 0) return {};
-  let data;
-  try {
-    data = JSON.parse(buf);
-  } catch {
-    throw new SimError(400, "invalid JSON");
-  }
-  if (data === null || typeof data !== "object" || Array.isArray(data)) throw new SimError(400, "body must be a JSON object");
-  return data;
-}
-
-function bodyId(value) {
-  if (typeof value !== "string" || !ID.test(value)) throw new SimError(400, "bad id");
-  return value;
-}
-
-function textOf(body) {
-  const n = typeof body.text === "string" ? [...body.text].length : 0;
-  if (n < 1 || n > 500) throw new SimError(400, "text must be 1 to 500 characters");
-  return body.text;
 }
 
 function clockOf(body) {
@@ -184,11 +189,13 @@ function events(sim, res, streams) {
   res.on("close", stop);
 }
 
-async function serveStatic(res, pathname) {
+async function serveStatic(res, pathname, token) {
   const [file, type] = STATIC[pathname];
   const headers = { "content-security-policy": CSP };
   try {
-    reply(res, 200, await fs.promises.readFile(path.join(PUBLIC_DIR, file)), type, headers);
+    let body = await fs.promises.readFile(path.join(PUBLIC_DIR, file));
+    if (pathname === "/") body = body.toString("utf8").replaceAll("__TOKEN__", token); // hex token: no escaping needed
+    reply(res, 200, body, type, headers);
   } catch {
     json(res, 404, { error: "not found" }, headers);
   }
@@ -203,8 +210,15 @@ function json(res, status, data, headers) {
   reply(res, status, JSON.stringify(data), undefined, headers);
 }
 
-function fail(res, err) {
+function fail(req, res, err) {
   if (res.headersSent) return res.destroy();
-  if (err instanceof SimError) return json(res, err.status, { error: err.message });
+  if (err instanceof SecError && err.status === 413) {
+    json(res, 413, { error: err.message, code: err.code }, { connection: "close" });
+    return res.on("finish", () => req.socket.destroy()); // the rest of the body is never read
+  }
+  if (err instanceof SecError) return json(res, err.status, { error: err.message, code: err.code });
+  if (err instanceof SimError) {
+    return json(res, err.status, { error: err.message }, typeof err.retryAfterMs === "number" ? retryAfter(err.retryAfterMs) : undefined);
+  }
   json(res, 500, { error: "internal error" });
 }

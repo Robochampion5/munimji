@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { maskPhone } from "./security/redact.mjs";
+import { eraseCustomer } from "./erase.mjs";
 import { createApp } from "./app.mjs";
 import { createGateway } from "./gateway.mjs";
 import { nightly } from "./nightly.mjs";
@@ -28,7 +30,7 @@ const commands = {
   async briefing() { const a = app(); for (const s of a.data().shops.filter((x) => !flag("--shop") || x.id === flag("--shop"))) console.log(`== ${s.name}\n${briefingFor(a, s.id)}`); },
   async pair() {
     const a = app(), gw = createGateway(a);
-    if (pos[0] === "list") return console.log(gw.pairing.pending().map((r) => `${r.platform} ${r.platformUserId}`).join("\n") || "(none)");
+    if (pos[0] === "list") return console.log(gw.pairing.pending().map((r) => `${r.platform} ${maskPhone(r.platformUserId)}`).join("\n") || "(none)");
     if (pos[0] === "approve") { const c = gw.approvePairing(pos[1], flag("--customer")); return console.log(`linked ${c.id} ${c.name}`); }
     throw new Error("usage: pair list | pair approve <code> [--customer <id>]");
   },
@@ -40,12 +42,13 @@ const commands = {
   async erase() {
     const a = app(), c = a.customer(pos[0]);
     if (!c) throw new Error(`no customer matches ${pos[0]}`);
-    const { proof, file } = await a.memory.erase(c.id);
-    console.log(`erased ${proof.recordsErased} record(s) for ${c.id}; proof: ${file}`);
+    if (c.shopId !== shopFlag()) throw new Error(`no customer matches ${pos[0]}`); // another shop's customer reads as not found
+    const r = await eraseCustomer(a, c.id, { gateway: createGateway(a) });
+    console.log(`erased ${r.recordsErased} memory record(s), ${r.promisesScrubbed} promise source(s), ${r.inboxScrubbed} queued message(s) for ${c.id}; proof: ${r.proofFile}`);
   },
   async serve() {
     const port = Number(flag("--port") ?? 8787);
-    createInboxServer(app()).listen(port, "127.0.0.1", () => console.log(`inbox at http://127.0.0.1:${port}`));
+    createInboxServer(app(), { shopId: shopFlag() }).listen(port, "127.0.0.1", () => console.log(`inbox at http://127.0.0.1:${port}`));
   },
   async whatsapp() {
     const a = app(), gw = createGateway(a);

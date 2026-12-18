@@ -103,7 +103,7 @@ export function respondFor(role, { epoch, now, tz, trace } = {}) {
     if (call?.ask) return { content: `Clarify: ${call.ask} No action taken.` };
     return call
       ? toolCall(call.name, call.arguments)
-      : { content: role === "owner" ? "Commands: refund|charge <order> <amount> [key]; <name> ne 500 bheje; <name> ka kitna baaki hai; proof <name>; briefing." : "I can record a payment promise (e.g. \"I will pay $40 for ord-5 by 2026-12-30\") or a preference." };
+      : { content: role === "owner" ? "Commands: refund|charge <order> <amount> [key]; <name> ne 500 bheje; <name> ka kitna baaki hai; proof <name>; briefing." : "I can record a payment promise (e.g. \"I will pay $40 for ord-1 by 2026-12-30\") or a preference." };
   };
 }
 

@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { createFsIdentityStore, createFsPairingStore, createGatewayRunner, createPairingGate } from "@omega/gateway";
 import { think } from "./brain.mjs";
+import { validateText } from "./security/limits.mjs";
 
 export function createGateway(app) {
   const env = { OMEGA_HOME: join(app.dir, "gateway") };
@@ -20,10 +21,11 @@ export function createGateway(app) {
   brain.runTurn = async ({ sessionKey, accountId, text }) => {
     const [role, id] = String(accountId ?? "").split(":");
     if (role !== "owner" && role !== "customer") return "Not authorised.";
+    try { validateText(text); } catch (e) { return `I can't read that message (${e.message}). Please send a shorter plain-text message.`; }
     return think(app, { role, customerId: role === "customer" ? id : undefined, shopId: role === "owner" ? id : undefined, text, sessionId: sessionKey });
   };
   const runner = createGatewayRunner({ brain, gate });
-  let n = 0;
+  let n = 0, fails = []; // wrong-code attempts in the last 15 minutes (real time: pairing codes expire on the real clock)
   return {
     identity, pairing, runner,
     linkOwners() {
@@ -36,8 +38,11 @@ export function createGateway(app) {
       return result;
     },
     approvePairing(code, customerRef) {
+      const t = Date.now();
+      fails = fails.filter((x) => t - x < 15 * 60 * 1000);
+      if (fails.length >= 5) throw new Error("too many wrong pairing codes; wait 15 minutes and try again");
       const claim = pairing.claim(code);
-      if (!claim.ok) throw new Error(`pairing code ${claim.reason}`);
+      if (!claim.ok) { fails.push(t); throw new Error(`pairing code ${claim.reason}`); }
       const { platform, platformUserId } = claim.record;
       const c = app.customer(customerRef ?? platformUserId);
       if (!c) throw new Error(`no customer matches ${customerRef ?? platformUserId}; pass --customer <id>`);

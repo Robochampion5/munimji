@@ -11,6 +11,8 @@ export function createReceipts(dir) {
   return {
     all,
     keyUsed,
+    // Erasure: blank the stored source message of this customer's receipts (amounts and keys stay).
+    scrub: (customerId) => store.update((list) => list.filter((r) => r.customerId === customerId && r.source != null).map((r) => { r.source = null; return r; }).length),
     add(row) {
       if (!Number.isInteger(row.amountMinor) || row.amountMinor <= 0) throw new Error("receipt amountMinor must be a positive whole number");
       if (!row.key) throw new Error("receipt key is required");

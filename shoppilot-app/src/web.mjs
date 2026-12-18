@@ -11,9 +11,13 @@ export function renderInbox(items) {
 ${items.length ? `<table><tr><th>ID</th><th>Kind</th><th>What</th><th>Decide in terminal</th></tr>${rows}</table>` : "<p>Nothing waiting.</p>"}`;
 }
 
-export function createInboxServer(app) {
+// Scoped to one shop: a page for shop A never lists shop B's items.
+export function createInboxServer(app, { shopId } = {}) {
+  if (!shopId) throw new Error("createInboxServer needs { shopId }");
   return createServer((req, res) => {
+    const port = req.socket.localPort;
+    if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host)) { res.writeHead(403).end(); return; } // blocks DNS rebinding
     if (req.method !== "GET" || req.url !== "/") { res.writeHead(404).end(); return; }
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(renderInbox(app.inbox.list("pending")));
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(renderInbox(app.inbox.list("pending").filter((i) => app.shopOfItem(i) === shopId)));
   });
 }

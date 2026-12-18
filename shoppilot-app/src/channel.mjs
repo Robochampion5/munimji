@@ -8,6 +8,8 @@ export function createMockChannel(dir, platform = "mock") {
   return {
     platform,
     send: async (chatId, text) => { outbox.append({ to: chatId, text }); return { success: true }; },
-    sent: () => outbox.all()
+    sent: () => outbox.all(),
+    // Erasure: drop every logged message sent to this chat id.
+    forget: (chatId) => outbox.rewrite((r) => r.to !== chatId)
   };
 }

@@ -13,6 +13,9 @@ import { customerKhata, topDebtors } from "../khata.mjs";
 import { fmtMoney, toMinor } from "../money.mjs";
 import { createPayments } from "../payments.mjs";
 import { APP_ROOT } from "../store.mjs";
+import { eraseCustomer } from "../erase.mjs";
+import { createRateLimiter } from "../security/ratelimit.mjs";
+import { maskPhones, redactDeep } from "../security/redact.mjs";
 import { createTraceStore } from "../trace.mjs";
 import { localParts, zonedToUtc } from "../tz.mjs";
 import { briefingFor } from "../v2.mjs";
@@ -44,8 +47,9 @@ function loadWorld(app) {
 const hhmm = (d, tz) => { const p = localParts(d, tz); return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`; };
 const nice = (d, tz) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d).replace(",", "").replace(/(\d{4}) /, "$1, ");
 
-export function createSim() {
-  let w, seq = 0, nMsg = 0, crashN = 0, queue = Promise.resolve(), runlogBusy = null;
+export function createSim({ rateLimit = { limit: 30, windowMs: 60000 } } = {}) {
+  let w, seq = 0, nMsg = 0, crashN = 0, queue = Promise.resolve(), runlogBusy = null, runlogCache = null;
+  const limiter = rateLimit ? createRateLimiter(rateLimit) : null;
   const subs = new Set();
   const emit = (e) => { const ev = { seq: ++seq, ...e }; for (const f of subs) { try { f(ev); } catch { /* a dead listener must not break the sim */ } } };
   // One action at a time: the clock, the open trace and the JSON files are not built for interleaving.
@@ -59,7 +63,7 @@ export function createSim() {
     const gw = createGateway(app);
     gw.linkOwners();
     for (const c of app.data().customers) gw.identity.link({ platform: app.channel.platform, platformUserId: c.phone, accountId: `customer:${c.id}`, userName: c.name });
-    const traces = createTraceStore({ now: () => world.clock });
+    const traces = createTraceStore({ now: () => world.clock, redact: maskPhones });
     traces.attach(app);
     // Transcripts are recorded where the channel sends, so approved follow-ups and released holds show up too.
     const rawSend = app.channel.send;
@@ -90,7 +94,7 @@ export function createSim() {
   async function turn(slot, { actor, input, kind = "bot", phones }, fn) {
     // A customer's trace belongs to the customer's own shop, whichever owner is being viewed.
     const shopId = slot === "customer" ? customerOf(w).shopId : w.session.shopId;
-    const traceId = w.traces.begin({ slot, actor, shopId, input });
+    const traceId = w.traces.begin({ slot, actor, shopId, input, customerId: slot === "customer" ? w.session.customerId : undefined });
     w.meta.set(traceId, { shopId, customerId: slot === "customer" ? w.session.customerId : undefined });
     w.ctx = { kind, traceId };
     const start = w.log.length;
@@ -131,6 +135,7 @@ export function createSim() {
     },
     reset: () => serial(async () => {
       const old = w.dir;
+      w.traces.clear(); w.chats.clear(); w.log.length = 0; w.meta.clear();
       w = build();
       rmSync(old, { recursive: true, force: true }); // our own temp dir
       emit({ type: "reset" });
@@ -165,7 +170,9 @@ export function createSim() {
     async chat(slot) { return { messages: w.chats.get(phoneOf(w, slot)) ?? [] }; },
     send: (slot, text) => serial(async () => {
       if (slot !== "owner" && slot !== "customer") throw new SimError(404, "Unknown chat");
-      const phone = phoneOf(w, slot), actor = slot === "owner" ? `${shopOf(w).name} owner` : customerOf(w).name;
+      const phone = phoneOf(w, slot);
+      if (limiter) { const r = limiter.take(phone); if (!r.ok) throw new SimError(429, `Too many messages. Try again in ${Math.ceil(r.retryAfterMs / 1000)} s`, { retryAfterMs: r.retryAfterMs }); }
+      const actor = slot === "owner" ? `${shopOf(w).name} owner` : customerOf(w).name;
       const { traceId, messages } = await turn(slot, { actor, input: text, phones: [phone] }, async () => {
         note(w, phone, "in", text, "user");
         await w.gw.receive(phone, text);
@@ -253,15 +260,33 @@ export function createSim() {
       }
       throw new SimError(404, "No eval result file found in evals/results. Run pnpm evals -- --json evals/results/<name>.json first.");
     },
-    async runlog() {
+    // Cached: the last computed result comes back at once. warmRunlog() fills it at start; rerunRunlog() replaces it.
+    async runlog() { return runlogCache ? { ...runlogCache, cached: true } : api.rerunRunlog(); },
+    rerunRunlog() {
       runlogBusy ??= (async () => {
         const dir = mkdtempSync(join(tmpdir(), "shoppilot-runlog-"));
         try {
           const out = await runDemo({ dir, log: () => {} });
-          return { steps: out.checks, passed: out.checks.filter((c) => c.ok).length, total: out.checks.length, moneyMoved: false };
+          const steps = redactDeep(out.checks);
+          runlogCache = { steps, passed: steps.filter((c) => c.ok).length, total: steps.length, moneyMoved: false, computedAt: new Date().toISOString() };
+          return { ...runlogCache, cached: false };
         } finally { rmSync(dir, { recursive: true, force: true }); }
       })().finally(() => { runlogBusy = null; });
       return runlogBusy;
+    },
+    warmRunlog() { return api.rerunRunlog().catch(() => {}); },
+    async erase(customerId) {
+      return serial(async () => {
+        const c = w.app.customer(customerId);
+        if (!c || c.id !== customerId || c.shopId !== w.session.shopId) throw new SimError(404, `No customer ${customerId}`);
+        const phone = c.phone;
+        const r = await eraseCustomer(w.app, c.id, {
+          gateway: w.gw, traces: w.traces,
+          onChats: (ph) => { w.chats.delete(ph); w.log = w.log.filter((x) => x.phone !== ph); for (const [id, m] of w.meta) if (m.customerId === c.id) w.meta.delete(id); }
+        });
+        emit({ type: "chat", slot: "customer" }); emit({ type: "inbox" });
+        return { erased: true, customerId: c.id, recordsErased: r.recordsErased };
+      });
     },
     async script() { return { beats: BEATS, constants: CONSTANTS, totalMsAt1x: totalMs() }; },
     // For tests and the start script.

@@ -25,6 +25,12 @@ export function createInbox(dir, { now = () => new Date() } = {}) {
         return { ...item };
       });
     },
+    // Erasure: blank the customer's message text and source in queued items (amounts and statuses stay).
+    scrub: (customerId) => file.update((db) => {
+      let n = 0;
+      for (const i of db.items) if (i.payload?.customerId === customerId) { for (const k of ["text", "source"]) if (i.payload[k] != null) { i.payload[k] = null; n++; } }
+      return n;
+    }),
     finish: (id, status, result) => file.update((db) => Object.assign(db.items.find((i) => i.id === id), { status, result }))
   };
 }

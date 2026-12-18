@@ -17,7 +17,7 @@ before(async () => {
 after(() => new Promise((r) => server.close(r)));
 
 const get = async (p) => { const r = await fetch(base + p); return { status: r.status, body: await r.json(), type: r.headers.get("content-type") }; };
-const post = async (p, body = {}) => { const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+const post = async (p, body = {}) => { const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json", "x-shoppilot-token": server.token }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
 const fresh = async () => { await post("/api/reset"); };
 const lastOut = (messages) => [...messages].reverse().find((m) => m.dir === "out")?.text;
 

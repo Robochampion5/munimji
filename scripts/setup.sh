@@ -14,5 +14,5 @@ need git; need node; need pnpm
 [ -d vendor/omega/.git ] || git clone "$OMEGA_REPO" vendor/omega
 git -C vendor/omega checkout --quiet "$OMEGA_REF"
 (cd vendor/omega && pnpm install --frozen-lockfile && pnpm --filter @omega/core... --filter @omega/memory... --filter @omega/gateway... build)
-(cd shoppilot-app && pnpm install)
+(cd shoppilot-app && pnpm install --frozen-lockfile)
 echo "setup done. Next: cd shoppilot-app && pnpm test && pnpm demo && pnpm evals"

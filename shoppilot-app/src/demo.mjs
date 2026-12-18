@@ -1,4 +1,5 @@
 // Offline end-to-end demo on a throwaway state dir: no keys, no network.
+import { maskPhones } from "./security/redact.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,9 +11,10 @@ import { nightly } from "./nightly.mjs";
 import { createPayments } from "./payments.mjs";
 
 const say = (s) => console.log(s);
-const step = (s) => say(`\n== ${s}`);
+
 
 export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo-")), log = say } = {}) {
+  const step = (s) => log(`\n== ${s}`); // headings follow the caller's log, so a silent run prints nothing
   let clock = new Date("2026-12-17T10:00:00Z");
   const app = createApp({ dir, now: () => clock });
   app.seed();
@@ -52,7 +54,7 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
 
   step("5. The owner approves it; it goes out on the mock channel");
   const done = await app.approve(mine.id);
-  log(`${mine.id} -> ${done.status}; messages sent: ${sentBefore} -> ${app.channel.sent().length}; last: ${JSON.stringify(app.channel.sent().at(-1))}`);
+  log(`${mine.id} -> ${done.status}; messages sent: ${sentBefore} -> ${app.channel.sent().length}; last: ${maskPhones(JSON.stringify(app.channel.sent().at(-1)))}`);
   out.followup = done;
   const sentAfterApprove = app.channel.sent().length;
 

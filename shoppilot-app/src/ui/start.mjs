@@ -3,6 +3,8 @@ import { createSim } from "./sim.mjs";
 import { startUi } from "./server.mjs";
 
 const port = Number(process.env.SHOPPILOT_UI_PORT ?? process.argv[2] ?? 4173);
-const { url } = await startUi({ sim: createSim(), port });
+const sim = createSim();
+const { url } = await startUi({ sim, port });
+sim.warmRunlog(); // compute the run log once in the background so the tab opens instantly
 console.log(`ShopPilot Simulator (local chat simulator, sandbox money, not connected to WhatsApp): ${url}`);
 console.log("Add ?present=1 for recording mode. Ctrl+C to stop.");

@@ -1,6 +1,6 @@
 // Customer memory (cookbook 24) and verifiable erasure (cookbook 30).
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ensurePrivateDir, writeFileAtomic } from "./security/atomicfile.mjs";
 import { FileMemoryStore, createMemoryRecord, memoryDeletionReceiptToJson, verifiablyDeleteMemory, verifiablyEraseMemoryBlock } from "@omega/memory";
 
 export function createMemory(dir, { now = () => new Date() } = {}) {
@@ -36,9 +36,9 @@ export function createMemory(dir, { now = () => new Date() } = {}) {
         receipts, blockReceipts,
         note: "Orders and promises are kept for bookkeeping; backups and exports made earlier are outside erasure."
       };
-      mkdirSync(join(dir, "erasure"), { recursive: true });
+      ensurePrivateDir(join(dir, "erasure"));
       const file = join(dir, "erasure", `${customerId}-${proof.erasedAt.replace(/[:.]/g, "-")}.json`);
-      writeFileSync(file, JSON.stringify(proof, null, 2));
+      writeFileAtomic(file, JSON.stringify(proof, null, 2));
       return { proof, file };
     }
   };

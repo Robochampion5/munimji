@@ -58,7 +58,7 @@ export function v2Tools(app, { shopId, customerId, messageText = "" } = {}) {
   };
   const common = { now: app.now(), tz };
   const ro = { annotations: { readOnly: true } };
-  const none = (c) => !c && { text: NOT_ON_FILE };
+  const none = (c) => (!c || c.erased) && { text: NOT_ON_FILE }; // an erased customer reads as not on file
   return [
     tool({ name: "khata_balance", description: "What a customer owes, with aging.", inputSchema: { customer: "string" }, ...ro,
       execute: ({ customer }) => { const r = pick(customer); return r.text ? r : { text: describeKhata(customerKhata(r.customer.id, { orders: orders(), payments: app.paymentsView(), ...common }), { customer: r.customer, currency: shop.currency, lang }) }; } }),

@@ -8,6 +8,15 @@ const AMOUNT = /^-?\$?-?\d+(?:\.\d+)?$/;
 const ORDER = /^ord-\d+$/i;
 const KEY = /^[\w.]*[\d_-][\w.-]*$/; // a key has a digit, "-" or "_": plain words like "please" are not keys
 
+// Strip leading ( " ' and trailing ) " ' , ; : ! ? then one ".", by index so a long run of punctuation stays linear.
+function trimToken(t) {
+  let a = 0, b = t.length;
+  while (a < b && "(\"'".includes(t[a])) a++;
+  while (b > a && ")\"',;:!?".includes(t[b - 1])) b--;
+  if (b > a && t[b - 1] === ".") b--;
+  return t.slice(a, b);
+}
+
 export function parseOwnerCommand(text) {
   const kinds = new Set([...text.matchAll(/\b(refund|charge)\b/gi)].map((m) => m[1].toLowerCase()));
   // "wapas kar do" (Hinglish for give back) is a refund.
@@ -15,7 +24,7 @@ export function parseOwnerCommand(text) {
   if (!kinds.size) return undefined;
   if (kinds.size > 1) return { ask: "Do you want a refund or a charge? Please send one request at a time." };
   const kind = [...kinds][0];
-  const tokens = text.split(/\s+/).map((t) => t.replace(/^[("']+|[)"',;:!?]+$/g, "").replace(/\.$/, "")).filter(Boolean);
+  const tokens = text.split(/\s+/).map(trimToken).filter(Boolean);
   const orders = [...new Set(tokens.filter((t) => ORDER.test(t)).map((t) => t.toLowerCase()))];
   if (orders.length !== 1) return { ask: orders.length ? `Which order? I saw ${orders.join(" and ")}. One request per order, please.` : `Which order should I ${kind}? Please include its id, like ord-12.` };
   const amounts = tokens.filter((t) => AMOUNT.test(t));
