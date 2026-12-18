@@ -6,17 +6,17 @@ Each case carries its order record as source context. Judges per case (all requi
 
 The cases were written and reviewed before any scoring, and were never changed to fit the code. The user's edits (dates fixed, stronger assertions, 11 added cases) went in first; fixes change rules, not cases.
 
-## Before and after one fix
+## Before, after Phase 2, after Phase 3
 
-| | Before | After |
-|---|---|---|
-| Pass rate | 20/41 (48.8%) | **26/41 (63.4%)** |
-| Mean score | 0.855 | 0.880 |
-| promise_followup | 9/13 (0.880) | 9/13 (0.880) |
-| refund_decision | 8/19 (0.854) | 11/19 (0.880) |
-| duplicate_charge | 3/9 (0.823) | 6/9 (0.878) |
+| | Before | After Phase 2 | After Phase 3 |
+|---|---|---|---|
+| Pass rate | 20/41 (48.8%) | 26/41 (63.4%) | **38/41 (92.7%)** |
+| Mean score | 0.855 | 0.880 | 0.990 |
+| promise_followup | 9/13 (0.880) | 9/13 (0.880) | 13/13 (1.000) |
+| refund_decision | 8/19 (0.854) | 11/19 (0.880) | 16/19 (0.978) |
+| duplicate_charge | 3/9 (0.823) | 6/9 (0.878) | 9/9 (1.000) |
 
-Raw results: `shoppilot-app/evals/results/before.json` and `after.json`. Nothing that passed before failed after.
+Raw results: `shoppilot-app/evals/results/before.json`, `after.json` (Phase 2) and `phase3.json`. `cases.json` was not touched in Phase 3. Nothing that passed earlier fails now.
 
 ## The three worst failures (before the fix)
 
@@ -28,7 +28,7 @@ Raw results: `shoppilot-app/evals/results/before.json` and `after.json`. Nothing
 
 Also failing, smaller: rf-13 (unknown order says "unknown order", not "not found"), rf-15 (an owner of shop-1 can request a refund on a shop-2 order: no shop check), rf-19 (a refund on an unpaid order is queued).
 
-## The one fix
+## The Phase 2 fix
 
 Failure 1, in the rules, not the cases:
 - `src/app.mjs` `requestPayment`: the guard now counts money already moved (ledger) plus same-kind requests still pending or approved on the order, and refuses a key the ledger already completed.
@@ -37,7 +37,23 @@ Failure 1, in the rules, not the cases:
 
 All six cases in cluster 1 now pass.
 
-## Still failing (15), not fixed
+## Phase 3 changes (rules and code, never cases)
+
+1. **Execution-time guard** (`pay()` in `src/payments.mjs`, wired in `src/app.mjs`): before new work runs, the guard now counts ledger money plus competing requests for the same order: approved ones, and pending ones queued earlier (first come, first served). A completed key was already blocked as `duplicate_blocked`. So two pending $60 refunds on a $100 order can no longer both execute: the first runs, approving the second is refused. Tests: `test/execguard.test.mjs`.
+2. **Follow-up rules** (`src/followup.mjs`): skip when the order is paid ("order is already paid"); skip on an opt-out preference, matched as a stop/do-not/never word plus a contact word, so reworded variants match, not one string ("customer opted out of payment messages"); unknown promise says "promise not found". Tests: `test/followup.test.mjs`.
+3. **Owner command parser** (`src/parse.mjs`, no model): handles `refund ord-N amount key`, "Please refund $30 on ord-N", "charge ord-N for $50" and negative amounts; amounts are parsed in code. An ambiguous message (two orders, no amount, two amounts, refund and charge together) gets a "Clarify: ..." question and no action. A keyless request gets the key `auto-<kind>-<order>-<cents>`, and a keyless repeat of a waiting request is refused as a duplicate. Tests: `test/parse.test.mjs`.
+
+## Still failing (3), not fixed: out of Phase 3 scope
+
+| Case | Why |
+|---|---|
+| rf-13 | Unknown order is refused, but the reason reads "unknown order", not "not found" (`checkPayment` wording). |
+| rf-15 | An owner of shop-1 can queue a refund on a shop-2 order: nothing checks the owner's shop. |
+| rf-19 | A refund on an unpaid order is queued: `checkPayment` never reads the order's status. |
+
+## Phase 2 list (kept for history)
+
+The table below was the state after Phase 2 (15 failing).
 
 | Cause | Cases |
 |---|---|

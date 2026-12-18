@@ -42,7 +42,7 @@ export function checkPayment(kind, { order, amountUsd, settledUsd = 0 }) {
 
 const STEPS = (kind) => [kind === "charge" ? "charge-card" : "refund-card", "record-ledger", "receipt"];
 
-export function createPayments({ dir, adapter = createPaymentAdapter({ dir }), getOrder, hooks = {} }) {
+export function createPayments({ dir, adapter = createPaymentAdapter({ dir }), getOrder, hooks = {}, reserved = () => 0 }) {
   const journal = new FileOmegaDurableTaskJournalStore(join(dir, "payments", "journal.json"));
   const ledger = jsonl(join(dir, "payments", "ledger.jsonl"));
   const settled = (kind, orderId) => ledger.all().filter((e) => e.kind === kind && e.orderId === orderId).reduce((s, e) => s + e.amountUsd, 0);
@@ -85,9 +85,10 @@ export function createPayments({ dir, adapter = createPaymentAdapter({ dir }), g
       const same = prior && prior.orderId === orderId && prior.amountUsd === amountUsd;
       return { ok: false, status: "duplicate_blocked", reason: same ? `${kind} with key ${key} already completed` : `key ${key} was already used for a different ${kind}` };
     }
+    // `reserved` = other requests for the same order that were approved, or queued earlier, and have not reached the ledger yet.
     // Guard runs only for new work: a resumed saga was already checked, and its own ledger row must not count against it.
     if (records.length === 0) {
-      const reason = checkPayment(kind, { order: getOrder(orderId), amountUsd, settledUsd: settled(kind, orderId) });
+      const reason = checkPayment(kind, { order: getOrder(orderId), amountUsd, settledUsd: settled(kind, orderId) + reserved({ kind, orderId, key }) });
       if (reason) return { ok: false, status: "refused", reason };
     }
     let takeOverStepIds = [];

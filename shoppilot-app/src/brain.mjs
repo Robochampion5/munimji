@@ -3,6 +3,7 @@
 import { runAgent } from "@omega/core";
 import { functionModel, toolOutputs } from "@omega/core/testing";
 import { createFirewall, createTools } from "./firewall.mjs";
+import { parseOwnerCommand } from "./parse.mjs";
 import { decideFollowup, draftFollowup } from "./followup.mjs";
 
 const num = (s) => Number(s);
@@ -16,9 +17,7 @@ export function plan(text, role) {
     }
     if (/prefer/i.test(text)) return { name: "remember_preference", arguments: { preference: text.trim() } };
   }
-  if (role === "owner" && (m = /^(refund|charge)\s+(ord-\d+)\s+\$?(\d+(?:\.\d+)?)\s+(\S+)/i.exec(text.trim()))) {
-    return { name: `request_${m[1].toLowerCase()}`, arguments: { orderId: m[2].toLowerCase(), amountUsd: num(m[3]), idempotencyKey: m[4] } };
-  }
+  if (role === "owner") return parseOwnerCommand(text);
   return undefined;
 }
 
@@ -56,9 +55,10 @@ export function respondFor(role, { epoch } = {}) {
       return { content: denial(o.output) ?? say(o.name, o.output) };
     }
     const call = plan(userText(request), role);
+    if (call?.ask) return { content: `Clarify: ${call.ask} No action taken.` };
     return call
       ? toolCall(call.name, call.arguments)
-      : { content: role === "owner" ? "Commands: refund|charge <order> <amount> <key>." : "I can record a payment promise (e.g. \"I will pay $40 for ord-5 by 2026-12-30\") or a preference." };
+      : { content: role === "owner" ? "Commands: refund|charge <order> <amount> [key]." : "I can record a payment promise (e.g. \"I will pay $40 for ord-5 by 2026-12-30\") or a preference." };
   };
 }
 
