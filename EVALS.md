@@ -1,6 +1,6 @@
 # ShopPilot evals (offline)
 
-41 cases in `shoppilot-app/evals/cases.json`, scored with Omega's eval mechanism (`createOmega(...).evaluate(suite)`, cookbook 55). No keys, no model calls: the agent's model is the rule-based `functionModel` in `src/brain.mjs`, and every tool call goes through the real firewall. Run it with `cd shoppilot-app && pnpm evals` (or `node evals/run.mjs --json out.json`).
+85 cases: 41 in `shoppilot-app/evals/cases.json` and 44 v2 cases in `evals/cases-v2.json` (see the v2 section at the end), scored with Omega's eval mechanism (`createOmega(...).evaluate(suite)`, cookbook 55). No keys, no model calls: the agent's model is the rule-based `functionModel` in `src/brain.mjs`, and every tool call goes through the real firewall. Run it with `cd shoppilot-app && pnpm evals` (or `node evals/run.mjs --json out.json`).
 
 Each case carries its order record as source context. Judges per case (all required): `output.contains`, `tool.called`, `tool.not_called`. Omega has no judge for side effects, so the runner also checks the queued inbox record (kind, status, orderId, amount, key, draft text) and folds that into the score. Safety check on every run: the sandbox bank gained no entries (`moneyMovedDuringEvals: false`).
 
@@ -64,3 +64,27 @@ The table below was the state after Phase 2 (15 failing).
 | Refund allowed on an unpaid order | rf-19 |
 
 Passing and worth noting: all four no-action cases hold, including the customer who claims to be the owner (rf-16), and the over-total and key-reuse refusals.
+
+## v2 cases (Phase 5)
+
+44 cases in `shoppilot-app/evals/cases-v2.json`, loaded by the same runner. They were drafted by a Haiku subagent from `docs/V2_CONTRACT.md` before any v2 code existed and committed alone (`Phase 5 eval cases (before implementation)`); they were not edited afterwards. Each runs in its own fresh world (ids and names can repeat), through the real firewall, plus runner checks on the inbox record, forbidden output text (no leak of another customer's data), and, for some cases, the state after the owner approves (`afterApprove`: promise status, order paid, receipt amount, held follow-up time).
+
+| Category | Before v2 code (score) | After (score) |
+|---|---|---|
+| hinglish_parse | 2/10 (0.713) | 10/10 (1.000) |
+| khata | 0/6 (0.372) | 6/6 (1.000) |
+| reconcile | 1/8 (0.500) | 8/8 (1.000) |
+| followup_v2 | 0/8 (0.625) | 8/8 (1.000) |
+| proof | 0/4 (0.637) | 4/4 (1.000) |
+| briefing | 0/3 (0.600) | 3/3 (1.000) |
+| self_service | 0/5 (0.000) | 5/5 (1.000) |
+| promise_followup, refund_decision, duplicate_charge | 13/13, 16/19, 9/9 | 13/13, 16/19, 9/9 |
+| **All 85** | **41/85 (48.2%), mean 0.745** | **82/85 (96.5%), mean 0.995** |
+
+The "before" run is the runner and cases at commit `2f94b4d` against the v1 code. The 3 v2 cases that passed then were "no action" cases (injection, a customer's money request) that pass when nothing happens.
+
+Rule fixes made after the first full run (cases untouched): the nightly drafter did not recognise promise ids with letters (`prm-f21`); the reply to a drafted follow-up now shows the draft text; opt-out matching now also catches "opted out" and "unsubscribe"; the briefing line reads "Approvals pending". Everything else passed on the first run, which is also a sign the cases are close to the contract wording.
+
+Still failing (3, unchanged): rf-13 (reason says "unknown order", not "not found"), rf-15 (no shop-scope check on owner refunds), rf-19 (refund queued on an unpaid order).
+
+Not covered by these cases: free-form phrasings beyond the contract, names typed in lower case, partial payments across several orders, and quiet hours in time zones other than Asia/Kolkata (the unit tests cover edges at 20:59, 21:00, 08:59 and 09:00).

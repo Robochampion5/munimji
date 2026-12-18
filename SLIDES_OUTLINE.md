@@ -27,13 +27,14 @@
 - Speaker note: "The brain is the part that a real model would replace later."
 
 **5. Results**
-- Offline evals: 38 of 41 pass (92.7%), up from 20 of 41 before the fixes.
-- 52 unit tests pass.
-- Demo RUN LOG: 8 of 8 steps pass; no real money moves.
+- Offline evals: 82 of 85 pass (96.5%). The original 41 went from 20 to 38; the 44 new v2 cases went from 3 to 44.
+- 190 unit tests pass.
+- Demo RUN LOG: 14 of 14 steps pass, including a Hinglish day in the life; no real money moves.
 - Speaker note: "These are offline checks on our own cases. They are not a benchmark."
 
 **6. Honest limits and next steps**
 - Still failing: rf-13 (wording), rf-15 (no shop check), rf-19 (refund on an unpaid order).
+- v2 adds Hinglish and rupee parsing, khata, reconciliation, proof, briefing and self-service, all rule-based.
 - Natural language needs a real model; the current brain only handles fixed phrasings.
 - Future AGI and WhatsApp are not connected yet.
 - Speaker note: "Next: connect WhatsApp and a model, with the owner still in the loop."
