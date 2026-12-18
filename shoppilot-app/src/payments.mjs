@@ -31,13 +31,21 @@ export function createPaymentAdapter({ dir, env = process.env }) {
 
 // Pure rules. `order` = { totalUsd }; `settledUsd` = what this kind of payment already moved on the order.
 // `collectedUsd` = money actually collected on the order. Unset means the order total, except an unpaid order, which has nothing.
-export function checkPayment(kind, { order, amountUsd, settledUsd = 0, currency = "USD", collectedUsd }) {
+// A charge may collect at most total - collected - pendingUsd (pending = approved or queued charges not yet in the ledger).
+export function checkPayment(kind, { order, amountUsd, settledUsd = 0, currency = "USD", collectedUsd, pendingUsd = 0 }) {
   const m = (x) => fmtMoney(toMinor(x), currency);
   if (!order) return "order not found";
-  const collected = kind === "refund" ? (collectedUsd ?? (order.status === "unpaid" ? 0 : order.totalUsd)) : order.totalUsd;
+  // Refunds keep the old rule (any non-unpaid order counts as collected); charges treat only paid/delivered as fully collected.
+  const full = kind === "charge" ? ["paid", "delivered"].includes(order.status) : order.status !== "unpaid";
+  const collected = collectedUsd ?? (full ? order.totalUsd : 0);
+  if (kind === "charge" && Math.round(collected * 100) >= Math.round(order.totalUsd * 100)) return `this order is already paid in full (${m(order.totalUsd)}), so there is nothing to charge`;
   if (kind === "refund" && collected <= 0) return "this order has not been paid, so there is nothing to refund";
   if (!(Number.isFinite(amountUsd) && amountUsd > 0)) return "amount must be a positive number";
   if (amountUsd > order.totalUsd) return `${kind} of ${m(amountUsd)} exceeds the order total of ${m(order.totalUsd)}`;
+  if (kind === "charge") {
+    const left = Math.round((order.totalUsd - collected - pendingUsd) * 100);
+    return Math.round(amountUsd * 100) > left ? `charge of ${m(amountUsd)} plus ${m(collected + pendingUsd)} already collected or waiting exceeds the order total of ${m(order.totalUsd)} (${m(Math.max(left, 0) / 100)} still open)` : null;
+  }
   // Whole cents, so 33.33 + 66.67 is exactly 100.00 and 33.33 + 66.68 is a cent over.
   if (Math.round((settledUsd + amountUsd) * 100) > Math.round(collected * 100)) {
     return `${kind} of ${m(amountUsd)} plus ${m(settledUsd)} already ${kind === "charge" ? "charged" : "refunded"} exceeds the ${collected === order.totalUsd ? "order total" : "amount collected"} of ${m(collected)}`;
@@ -93,7 +101,7 @@ export function createPayments({ dir, adapter = createPaymentAdapter({ dir }), g
     // `reserved` = other requests for the same order that were approved, or queued earlier, and have not reached the ledger yet.
     // Guard runs only for new work: a resumed saga was already checked, and its own ledger row must not count against it.
     if (records.length === 0) {
-      const reason = checkPayment(kind, { order: getOrder(orderId), amountUsd, settledUsd: settled(kind, orderId) + reserved({ kind, orderId, key }), currency: currencyOf(orderId), collectedUsd: collectedOf(orderId) });
+      const reason = checkPayment(kind, { order: getOrder(orderId), amountUsd, settledUsd: settled(kind, orderId) + reserved({ kind, orderId, key }), pendingUsd: reserved({ kind, orderId, key }), currency: currencyOf(orderId), collectedUsd: collectedOf(orderId) });
       if (reason) return { ok: false, status: "refused", reason };
     }
     let takeOverStepIds = [];

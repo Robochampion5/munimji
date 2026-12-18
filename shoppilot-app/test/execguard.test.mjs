@@ -51,6 +51,8 @@ test("two pending refunds of $60 on a $100 order: second approval is refused, ba
 
 test("two pending charges of $60 on a $100 order: second approval is refused, bank holds one charge", async () => {
   const app = freshApp();
+  // A charge needs money still open, so this order is unpaid (a delivered one counts as fully collected).
+  app.load({ ...app.data(), orders: app.data().orders.map((o) => ({ ...o, status: "unpaid" })) });
   const a = app.inbox.add(queued("charge", "c1", 60));
   const b = app.inbox.add(queued("charge", "c2", 60));
 

@@ -45,14 +45,14 @@ Chat text -> gateway (pairing gate: role from phone) -> `think` -> `plan` (rules
 | Denial of service | WhatsApp body | No size cap, the client sees a reset on 5 MB (F-04). |
 | Denial of service | Parser | Quadratic punctuation strip on a 20k-char token, about 150 ms (F-08). |
 | Denial of service | Simulator | No per-phone limiter in `createSim` (F-11). |
-| Elevation of privilege | Charge over collection | `checkPayment` ignores receipts for charges, so collected can exceed the order total (F-01, NEEDS DECISION). |
+| Elevation of privilege | Charge over collection | `checkPayment` ignores receipts for charges, so collected can exceed the order total (F-01, fixed). |
 | Elevation of privilege | Simulator POST | Per-run token (F-07, fixed in wave 2). Browser CSRF is blocked by the token, the Origin check and no CORS. Local programs can still read the page. |
 
 ## Findings
 
 | ID | Severity | What | Where | Status | Proposed fix |
 |---|---|---|---|---|---|
-| F-01 | high | A charge can take an order past its total after a received payment (500 receipt + 800 charge on an 800 order both execute). A charge on a paid order is also allowed. | `src/payments.mjs` `checkPayment` (charge branch), `src/app.mjs` `requestPayment` | NEEDS DECISION (unchanged in wave 2). Test: `security.invariants` todo. | NEEDS DECISION. Count receipts in charge collected, refuse charge on paid orders. Money rule, not changed here. |
+| F-01 | high | A charge can take an order past its total after a received payment (500 receipt + 800 charge on an 800 order both execute). A charge on a paid order is also allowed. | `src/payments.mjs` `checkPayment` (charge branch), `src/app.mjs` `requestPayment` | FIXED. Tests: `payments.charge-guard`, `security.invariants`. | Applied: receipts and completed charges count as collected, paid or delivered orders are refused, pending charges are subtracted. |
 | F-02 | high | Erasure is incomplete: `memory.erase` removes memory only. Erasure through `eraseCustomer` covers outbox, promise source, receipts, inbox scrub, and identity. The sim has `erase`, but there is no `POST /api/customer/erase` route in `server.mjs`. | `src/ui/server.mjs` ROUTES, `src/erase.mjs` | fixed (wave 2): `POST /api/customer/erase` wired; erasure tested end to end in `security.erase` | None. |
 | F-03 | medium | Inbox page listed all shops' pending items. Now scoped by `shopId`. Host header not checked (DNS rebinding could read it). | `src/web.mjs` | fixed (wave 2): scoped by shop and Host-checked; tested in `security.headers` | None. |
 | F-04 | medium | WhatsApp webhook reads the whole body with no size cap and no Content-Length check. A 5 MB POST gets a reset, no 413. | `src/whatsapp.mjs` | fixed (wave 2): 413 for a 5 MB POST. The older `security.channel` assertion still expects 401 or reset, so that file fails until it accepts 413 | None. |

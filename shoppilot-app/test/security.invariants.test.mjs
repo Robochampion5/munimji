@@ -134,7 +134,7 @@ test("stateful: the refund guard alone never lets refunds exceed collection (see
   }
 });
 
-test("stateful: a charge cannot take an order past its total after a received payment", { todo: "F-01 checkPayment ignores receipts for charges; a 500 receipt then an 800 charge on an 800 order both execute" }, async () => {
+test("stateful: a charge cannot take an order past its total after a received payment", async () => {
   const sim = createSim({ rateLimit: null });
   const app = sim._world().app;
   await sim.setShop("shop-in");

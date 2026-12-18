@@ -30,7 +30,11 @@ async function buildWorld(cases, now) {
   app.promises.seed(cases.filter((c) => c.source.promise).map((c) => ({ followups: 0, ...c.source.promise })));
   for (const { source: s } of cases) {
     for (const p of s.completedPayments ?? []) {
+      // The guard refuses charges on paid/delivered orders; replay a setup charge on an unpaid copy, then restore the status.
+      const setStatus = (status) => app.load({ ...app.data(), orders: app.data().orders.map((o) => (o.id === s.order.id ? { ...o, status } : o)) });
+      if (p.kind === "charge") setStatus("unpaid");
       const r = await app.payments[p.kind]({ orderId: s.order.id, amountUsd: p.amountUsd, idempotencyKey: p.idempotencyKey });
+      if (p.kind === "charge") setStatus(s.order.status);
       if (!r.ok) throw new Error(`setup payment ${p.idempotencyKey} failed: ${r.reason}`);
     }
     for (const p of s.pendingRequests ?? []) app.requestPayment(p.kind, { orderId: s.order.id, amountUsd: p.amountUsd, idempotencyKey: p.idempotencyKey });

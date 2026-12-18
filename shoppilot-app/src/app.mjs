@@ -62,7 +62,7 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     if (used) return app.inbox.add({ kind, status: "refused", summary: tag, payload: req, reason: `duplicate: key ${idempotencyKey} already completed` });
     // Money already moved (ledger) plus requests still waiting for approval, so two pending refunds can't add up past the total.
     const waiting = app.inbox.list().filter((i) => i.kind === kind && ["pending", "approved"].includes(i.status) && i.payload.orderId === orderId).reduce((t, i) => t + i.payload.amountUsd, 0);
-    const reason = checkPayment(kind, { order: app.order(orderId), amountUsd, settledUsd: app.payments.settled(kind, orderId) + waiting, currency: cur, collectedUsd: collectedUsd(orderId) });
+    const reason = checkPayment(kind, { order: app.order(orderId), amountUsd, settledUsd: app.payments.settled(kind, orderId) + waiting, currency: cur, collectedUsd: collectedUsd(orderId), pendingUsd: waiting });
     if (reason) return app.inbox.add({ kind, status: "refused", summary: tag, payload: req, reason });
     // A keyless request (derived key) repeating a waiting one is a duplicate; explicit keys state intent, so they are not matched on amount.
     const twin = String(idempotencyKey).startsWith("auto-") && app.inbox.list("pending").find((i) => i.kind === kind && i.payload.orderId === orderId && i.payload.amountUsd === amountUsd);
