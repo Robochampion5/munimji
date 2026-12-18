@@ -45,7 +45,7 @@ Chat text -> gateway (pairing gate: role from phone) -> `think` -> `plan` (rules
 | Denial of service | WhatsApp body | No size cap, the client sees a reset on 5 MB (F-04). |
 | Denial of service | Parser | Quadratic punctuation strip on a 20k-char token, about 150 ms (F-08). |
 | Denial of service | Simulator | No per-phone limiter in `createSim` (F-11). |
-| Elevation of privilege | Charge over collection | `checkPayment` ignores receipts for charges, so collected can exceed the order total (F-01, fixed). |
+| Elevation of privilege | Charge over collection | `checkPayment` once ignored receipts for charges, so collected could exceed the order total (F-01, fixed). |
 | Elevation of privilege | Simulator POST | Per-run token (F-07, fixed in wave 2). Browser CSRF is blocked by the token, the Origin check and no CORS. Local programs can still read the page. |
 
 ## Findings
