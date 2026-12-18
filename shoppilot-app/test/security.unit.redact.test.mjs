@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { maskPhone, maskPhones, redactDeep } from "../src/security/redact.mjs";
+
+test("maskPhone keeps the last four digits", () => {
+  assert.equal(maskPhone("919800000101"), "••••0101");
+  assert.equal(maskPhone("+91 98000-00101"), "••••0101");
+});
+
+test("maskPhones masks phone-like runs", () => {
+  assert.equal(maskPhones("call +91 98000-00101 now"), "call ••••0101 now");
+  assert.equal(maskPhones("919800000101"), "••••0101");
+  assert.equal(maskPhones("to 98000.00101"), "to ••••0101");
+  assert.equal(maskPhones("a 98000 00101 b"), "a ••••0101 b");
+});
+
+test("maskPhones leaves order ids, amounts and dates alone", () => {
+  const text = "order ord-34 is ₹1200 on 2026-12-20, ord-1234567 is fine";
+  assert.equal(maskPhones(text), text);
+  assert.equal(maskPhones("ord-34"), "ord-34");
+  assert.equal(maskPhones("₹1200"), "₹1200");
+  assert.equal(maskPhones("2026-12-20"), "2026-12-20");
+  assert.equal(maskPhones("1234567"), "1234567"); // 7 digits: below the limit
+});
+
+test("maskPhones masks a digit run longer than 15 as one run", () => {
+  assert.equal(maskPhones("x 1234567890123456789 y"), "x ••••6789 y");
+});
+
+test("maskPhones on 100k characters runs under 50 ms", () => {
+  const inputs = ["9 ".repeat(50000), "1-".repeat(50000), "12345678".repeat(12500) + "x", "a".repeat(100000)];
+  for (const input of inputs) {
+    const start = performance.now();
+    maskPhones(input);
+    const ms = performance.now() - start;
+    assert.ok(ms < 50, `took ${ms.toFixed(1)} ms`);
+  }
+});
+
+test("redactDeep returns a deep copy and does not mutate the input", () => {
+  const input = { msg: "call 919800000101", list: ["98000-00101", { n: 1200, ok: true, nil: null }], count: 3 };
+  const snapshot = JSON.stringify(input);
+  const out = redactDeep(input);
+  assert.equal(JSON.stringify(input), snapshot);
+  assert.notEqual(out, input);
+  assert.notEqual(out.list, input.list);
+  assert.deepEqual(out, { msg: "call ••••0101", list: ["••••0101", { n: 1200, ok: true, nil: null }], count: 3 });
+});
+
+test("redactDeep applies a custom fn to strings only", () => {
+  const out = redactDeep({ a: "x", b: [1, "y"] }, (s) => s.toUpperCase());
+  assert.deepEqual(out, { a: "X", b: [1, "Y"] });
+});
+
+test("redactDeep keeps a __proto__ key as a plain key", () => {
+  const input = JSON.parse('{"__proto__":"919800000101"}');
+  const out = redactDeep(input);
+  assert.equal(Object.keys(out)[0], "__proto__");
+  assert.equal(Object.getPrototypeOf(out), Object.prototype);
+  assert.equal(out.__proto__, "••••0101");
+});
+
+test("redactDeep depth cap: values deeper than 20 become [deep]", () => {
+  let deep = "919800000101";
+  for (let i = 0; i < 30; i++) deep = { x: deep };
+  let node = redactDeep(deep);
+  let depth = 0;
+  while (node && typeof node === "object") {
+    node = node.x;
+    depth++;
+  }
+  assert.equal(node, "[deep]");
+  assert.equal(depth, 21);
+});
+
+test("redactDeep survives a cycle through the depth cap", () => {
+  const cyc = { s: "919800000101" };
+  cyc.self = cyc;
+  const out = redactDeep(cyc);
+  assert.equal(out.s, "••••0101");
+  assert.equal(out.self.self.s, "••••0101");
+});
