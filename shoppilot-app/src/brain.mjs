@@ -51,6 +51,7 @@ export function plan(text, role, ctx = {}) {
 
 const say = (name, out) => {
   if (out.error) return `Sorry: ${out.error}`;
+  if (out.queued) return `Drafted follow-up ${out.queued}: "${out.text}" Waiting for owner approval.`;
   if (out.text) return out.text;
   if (name === "record_promise") return `Noted ${out.promiseId}: ${out.amountUsd} by ${out.promisedBy}. Please reply YES to confirm your promise.`;
   if (name === "confirm_promise") return `Thanks, ${out.promiseId} is confirmed.`;

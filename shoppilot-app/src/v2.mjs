@@ -41,6 +41,11 @@ export function queueFollowup(app, { promiseId, text, epoch }) {
   return { queued: item.id, text };
 }
 
+export function briefingFor(app, shopId, lang) {
+  const shop = app.shop(shopId), inShop = (r) => r.shopId === shop.id, d = app.data();
+  return buildBriefing({ shop, customers: d.customers.filter(inShop), orders: d.orders.filter(inShop), promises: app.promises.all().filter(inShop), payments: app.paymentsView(), pendingApprovals: app.inbox.list("pending").length, now: app.now(), lang: lang ?? (shop.ownerLang === "hinglish" ? "hi" : "en") }).text;
+}
+
 export function v2Tools(app, { shopId, customerId, messageText = "" } = {}) {
   const shop = app.shop(shopId), tz = shop.timezone, lang = detectLang(messageText);
   const inShop = (r) => !shopId || r.shopId === shopId;
@@ -80,7 +85,7 @@ export function v2Tools(app, { shopId, customerId, messageText = "" } = {}) {
         return { promiseId: p.id, status: p.status, text: `Noted ${p.id}: ${fmtMoney(toMinor(amount), shop.currency)} from ${r.customer.name} for ${p.orderId} by ${promisedBy}.` };
       } }),
     tool({ name: "briefing", description: "Morning briefing for the owner.", inputSchema: {}, ...ro,
-      execute: () => ({ text: buildBriefing({ shop, customers: customers(), orders: orders(), promises: promises(), payments: app.paymentsView(), pendingApprovals: app.inbox.list("pending").length, now: app.now(), lang: shop.ownerLang === "hinglish" ? "hi" : lang }).text }) }),
+      execute: () => ({ text: briefingFor(app, shopId, shop.ownerLang === "hinglish" ? "hi" : lang) }) }),
     tool({ name: "followup_customer", description: "Draft a follow-up for a customer's open promise, for the owner to approve. Does not send.", inputSchema: { customer: "string" },
       execute: async ({ customer }) => {
         const r = pick(customer);
@@ -91,7 +96,7 @@ export function v2Tools(app, { shopId, customerId, messageText = "" } = {}) {
         const facts = await followupFacts(app, p.id), d = decideFollowup(facts);
         if (!d.send) return { text: `No follow-up: ${d.reason}.` };
         const q = queueFollowup(app, { promiseId: p.id, text: composeFollowup(facts), epoch: facts.today });
-        return { queued: q.queued };
+        return q;
       } }),
     tool({ name: "my_orders", description: "The asking customer's own orders.", inputSchema: { orderId: "string" }, ...ro,
       execute: ({ orderId }) => { const c = customerId && app.customer(customerId); return none(c) || { text: answerSelf({ kind: "order_status", customer: c, orders: app.data().orders, payments: app.paymentsView(), orderId: orderId || undefined, currency: shop.currency, lang, ...common }) }; } }),

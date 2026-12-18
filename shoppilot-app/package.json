@@ -8,6 +8,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "demo": "node src/cli.mjs demo",
+    "briefing": "node src/cli.mjs briefing",
     "evals": "node evals/run.mjs"
   },
   "dependencies": {

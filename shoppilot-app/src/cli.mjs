@@ -4,6 +4,7 @@ import { createGateway } from "./gateway.mjs";
 import { nightly } from "./nightly.mjs";
 import { createInboxServer } from "./web.mjs";
 import { createWhatsApp, WHATSAPP_VARS } from "./whatsapp.mjs";
+import { briefingFor } from "./v2.mjs";
 import { runDemo } from "./demo.mjs";
 
 for (const f of [".env", new URL("../../.env", import.meta.url)]) { try { process.loadEnvFile(f); } catch { /* no .env: offline defaults */ } }
@@ -22,6 +23,7 @@ const commands = {
   async approve() { const r = await app().approve(pos[0]); console.log(line(r), r.result ? JSON.stringify(r.result) : ""); },
   async deny() { console.log(line(app().deny(pos[0]))); },
   async nightly() { console.log(await nightly(app())); },
+  async briefing() { const a = app(); for (const s of a.data().shops.filter((x) => !flag("--shop") || x.id === flag("--shop"))) console.log(`== ${s.name}\n${briefingFor(a, s.id)}`); },
   async pair() {
     const a = app(), gw = createGateway(a);
     if (pos[0] === "list") return console.log(gw.pairing.pending().map((r) => `${r.platform} ${r.platformUserId}`).join("\n") || "(none)");

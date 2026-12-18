@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { think } from "./brain.mjs";
 import { jsonFile } from "./store.mjs";
+import { briefingFor } from "./v2.mjs";
 
 export async function nightly(app, { now = app.now() } = {}) {
   const epoch = now.toISOString().slice(0, 10);
@@ -15,5 +16,7 @@ export async function nightly(app, { now = app.now() } = {}) {
     if (reply.startsWith("Drafted")) drafted.push(p.id);
   }
   state.write({ lastEpoch: epoch });
-  return { epoch, skipped: false, drafted };
+  // The morning briefing is built for each shop and returned; it is not sent anywhere.
+  const briefings = Object.fromEntries(app.data().shops.map((s) => [s.id, briefingFor(app, s.id)]));
+  return { epoch, skipped: false, drafted, briefings };
 }

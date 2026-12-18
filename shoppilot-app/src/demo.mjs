@@ -96,6 +96,44 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
   log(`proof file: ${file}`);
   out.erasure = { proof, file };
 
+  // ---- Day in the life: a Hinglish-speaking INR shop (Sharma Store, Asia/Kolkata). Same offline rules, new world. ----
+  const day = createApp({ dir: join(dir, "day"), now: () => new Date("2026-12-20T04:00:00Z") }); // 09:30 IST, outside quiet hours
+  const shop = { id: "shop-in", name: "Sharma Store", ownerPhone: "919800000000", currency: "INR", timezone: "Asia/Kolkata", ownerLang: "hinglish" };
+  const people = [["cust-r", "Rahul Sharma", "919800000101", "hi"], ["cust-p", "Priya Iyer", "919800000102", "hi"], ["cust-a", "Amit Gupta", "919800000103", "hi"]];
+  const mkOrder = (id, cust, total, at) => ({ id, shopId: shop.id, customerId: cust, totalUsd: total, status: "unpaid", createdAt: at });
+  day.load({ shops: [shop], customers: people.map(([id, name, phone, lang]) => ({ id, shopId: shop.id, name, phone, lang })), orders: [mkOrder("ord-31", "cust-r", 1200, "2026-12-05T09:00:00Z"), mkOrder("ord-32", "cust-p", 800, "2026-12-08T09:00:00Z"), mkOrder("ord-33", "cust-a", 400, "2026-12-01T09:00:00Z")] });
+  const prom = (id, cust, ord, amt, due, text) => ({ id, shopId: shop.id, customerId: cust, orderId: ord, amountUsd: amt, madeAt: "2026-12-10T09:00:00Z", promisedBy: due, status: "confirmed", followups: 0, source: { text, sender: "owner", at: "2026-12-10T09:00:00Z" } });
+  day.promises.seed([prom("prm-1", "cust-p", "ord-32", 300, "2026-12-20", "Priya bola 20 tarikh ko 300 de dungi"), prom("prm-2", "cust-a", "ord-33", 400, "2026-12-15", "Amit ne kaha 15 tarikh tak 400 bhej dunga")]);
+  const dgw = createGateway(day);
+  dgw.linkOwners();
+  dgw.identity.link({ platform: day.channel.platform, platformUserId: "919800000101", accountId: "customer:cust-r", userName: "Rahul Sharma" });
+  const lastDay = () => day.channel.sent().at(-1).text;
+  const ask = async (who, text) => { await dgw.receive(who, text); log(`${who === shop.ownerPhone ? "owner" : "Rahul"}: ${text}\nbot: ${lastDay()}`); return lastDay(); };
+
+  step("9. Day in the life (Hinglish, INR): the owner's morning briefing");
+  const brief = await ask(shop.ownerPhone, "briefing");
+  step("10. Rahul promises in Hinglish; dates and amounts are parsed in code");
+  await ask("919800000101", "main kal 500 bhej dunga");
+  await ask("919800000101", "haan");
+  const rahulPromise = day.promises.all().find((p) => p.customerId === "cust-r");
+  step("11. Proof: the owner asks what Rahul actually said");
+  const proof2 = await ask(shop.ownerPhone, "proof Rahul");
+  step("12. The owner asks for a follow-up to Amit; it is a draft until approved");
+  const sentBefore12 = day.channel.sent().length;
+  await ask(shop.ownerPhone, "Amit ko yaad dila do");
+  const fu = day.inbox.list("pending").find((i) => i.kind === "followup");
+  const fuDone = await day.approve(fu.id);
+  const sent12 = day.channel.sent().length - sentBefore12;
+  log(`${fu.id} -> ${fuDone.status}; sent to Amit: ${JSON.stringify(day.channel.sent().at(-1).text)}`);
+  step("13. Reconciliation: Priya paid; the owner approves the record (no money moves)");
+  const rec = await ask(shop.ownerPhone, "Priya ne 300 bheje");
+  const recItem = day.inbox.list("pending").find((i) => i.kind === "payment_record");
+  const recDone = await day.approve(recItem.id);
+  log(`${recItem.id} -> ${recDone.status}; promise prm-1 is now ${day.promises.get("prm-1").status}`);
+  await ask(shop.ownerPhone, "Priya ka kitna baaki hai");
+  step("14. A refund over the order total is refused");
+  const big = await ask(shop.ownerPhone, "refund ord-31 5000 demo-big-1");
+
   // Run log: one line per step, computed from what actually happened above.
   const checks = [
     ["1 pairing", Boolean(code), `stranger got code ${code}`],
@@ -105,7 +143,13 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
     ["5 follow-up approval", done.status === "executed" && sentAfterApprove === sentAtNight + 1, `${mine.id} ${done.status}; 1 message sent`],
     ["6 refund guard", refusedOver && paid.status === "executed" && dupRefused, "over-total refused; valid refund paid in sandbox; duplicate key refused"],
     ["7 crash safety", child.signal === "SIGKILL" && bankCharges === 1 && r3.status === "duplicate_blocked", `killed mid-saga; bank charges for the key: ${bankCharges}; final retry ${r3.status}`],
-    ["8 memory erasure", proof.remainingRecordsForCustomer === 0 && !proof.contentResidualInStore, `${proof.recordsErased} record(s) erased, proof file written`]
+    ["8 memory erasure", proof.remainingRecordsForCustomer === 0 && !proof.contentResidualInStore, `${proof.recordsErased} record(s) erased, proof file written`],
+    ["9 briefing", /Aaj due: 1 .*300/.test(brief) && /Overdue: 1 .*400/.test(brief), "Hinglish briefing: 1 due today (300), 1 overdue (400)"],
+    ["10 Hinglish promise", rahulPromise?.amountUsd === 500 && rahulPromise.promisedBy === "2026-12-21" && rahulPromise.status === "confirmed", `${rahulPromise?.id}: 500 by ${rahulPromise?.promisedBy}, source message stored`],
+    ["11 proof", proof2.includes('"main kal 500 bhej dunga"'), "quoted the stored message verbatim"],
+    ["12 follow-up", fuDone.status === "executed" && sent12 === 2 && fu.payload.text.includes("SANDBOX"), "draft approved; 1 message to Amit (plus the bot reply); payment link labelled sandbox"],
+    ["13 reconciliation", recDone.status === "executed" && day.promises.get("prm-1").status === "kept" && rec.startsWith("Queued"), "record queued, approved; promise kept; no money moved"],
+    ["14 over-total refund", big.startsWith("Refused:") && /exceeds the order total/.test(big), "refund of 5000 on a 1200 order refused"]
   ];
   log("\n================ RUN LOG ================");
   for (const [name, ok, detail] of checks) log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(22)} ${detail}`);
