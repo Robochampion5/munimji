@@ -10,6 +10,8 @@ const KEY = /^[\w.]*[\d_-][\w.-]*$/; // a key has a digit, "-" or "_": plain wor
 
 export function parseOwnerCommand(text) {
   const kinds = new Set([...text.matchAll(/\b(refund|charge)\b/gi)].map((m) => m[1].toLowerCase()));
+  // "wapas kar do" (Hinglish for give back) is a refund.
+  if (!kinds.size && /\bwapas\b/i.test(text)) kinds.add("refund");
   if (!kinds.size) return undefined;
   if (kinds.size > 1) return { ask: "Do you want a refund or a charge? Please send one request at a time." };
   const kind = [...kinds][0];

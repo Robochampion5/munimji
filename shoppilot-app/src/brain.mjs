@@ -97,7 +97,7 @@ export async function think(app, { role, customerId, shopId, text, sessionId, ep
   const shop = app.shop(shopId ?? app.customer(customerId)?.shopId);
   const model = functionModel({ id: "offline-rules", respond: respondFor(role, { epoch, now: app.now(), tz: shop.timezone }) });
   const result = await runAgent(
-    { id: "shoppilot", name: "ShopPilot", instructions: "Help the shop and its customers. Use tools; never act directly.", model: model.id, tools: createTools(app, { customerId, shopId: shop.id, messageText: text }) },
+    { id: "shoppilot", name: "ShopPilot", instructions: "Help the shop and its customers. Use tools; never act directly.", model: model.id, tools: createTools(app, { customerId, shopId: role === "system" ? undefined : shop.id, messageText: text }) },
     text,
     { providers: [model], preActionAuthorizer: createFirewall({ role }), run: { sessionId, userId: customerId ?? role } }
   );

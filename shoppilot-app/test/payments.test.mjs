@@ -55,7 +55,7 @@ test("checkPayment: cumulative refunds above the order total are refused", () =>
 });
 
 test("checkPayment: unknown order is refused", () => {
-  assert.equal(checkPayment("charge", { order: undefined, amountUsd: 10 }), "unknown order");
+  assert.equal(checkPayment("charge", { order: undefined, amountUsd: 10 }), "order not found");
 });
 
 test("createPayments: refund over the order total is refused and writes nothing to the bank", async () => {

@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { jsonFile } from "./store.mjs";
 import { orderBalance } from "./khata.mjs";
-import { toMinor, toMajor } from "./money.mjs";
+import { fmtMoney, toMinor, toMajor } from "./money.mjs";
 
 export function createReceipts(dir) {
   const store = jsonFile(join(dir, "receipts.json"), []);
@@ -50,14 +50,15 @@ export function autoKey(orderId, amountMinor) {
 }
 
 // Returns a refusal reason, or undefined when the receipt may be queued. `receipts` is an array or a createReceipts store.
-export function checkReceipt({ order, amountMinor, key, payments, waiting = [], receipts = [] }) {
+// currency: when given, amounts in the message carry the shop's symbol; the app always passes it.
+export function checkReceipt({ order, amountMinor, key, payments, waiting = [], receipts = [], currency }) {
   if (!order) throw new Error("checkReceipt needs an order");
   if (!Number.isInteger(amountMinor)) return "amount must be a whole number of minor units";
   if (amountMinor <= 0) return "amount must be positive";
   if (!key) return "idempotency key is required";
   const waitingMinor = waiting.reduce((s, w) => s + w.amountMinor, 0);
   const open = orderBalance(order, payments).openMinor - waitingMinor;
-  if (amountMinor > open) return `amount exceeds the open balance of ${toMajor(Math.max(0, open))}`;
+  if (amountMinor > open) return `amount exceeds the open balance of ${currency ? fmtMoney(Math.max(0, open), currency) : toMajor(Math.max(0, open))}`;
   const rows = typeof receipts.all === "function" ? receipts.all() : receipts;
   if (rows.some((r) => r.key === key) || waiting.some((w) => w.key === key)) return `duplicate: key ${key} already used`;
   return undefined;

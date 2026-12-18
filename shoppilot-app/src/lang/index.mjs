@@ -18,8 +18,9 @@ const TOP = /\bsabse (?:zyada|jyada)\b|\btop (?:\d{1,2} )?debtors?\b|\bbiggest d
 const PROOF = /^proof\b|\bkab bola\b|\bkab kaha\b|\bkya bola tha\b/;
 const FOLLOWUP = /\byaad dila|\bremind|\bfollow ?up\b|\btaqaa?za\b/;
 const ORDER_STATUS = /\bkahan\b|\bkidhar\b|\bwhere\b|\border status\b|\bmera order\b|\bmy order\b|\btrack/;
-const BALANCE = /\b(?:baaki|baki|udhaar|udhar|kitna|kitne|balance|outstanding|khata|dues)\b/;
-const PAST = /\b(?:bheje|bheja|diye|diya|paid|received|mile|mila)\b/;
+const BALANCE = /\b(?:baa?ki|baqi|bakaya|bakaaya|udhaa?r(?:i)?|kitna|kitne|rakam|rakkam|balance|outstanding|khata|dues)\b/;
+const ALL = /\bsab(?:ka|ki)?\s*(?:ka\s+)?(?:hisaa?b|khata|udhaa?r|baa?ki)\b|\ball (?:accounts|balances|dues)\b|\beveryone'?s (?:balance|dues|khata)\b/;
+const PAST = /\b(?:bheje|bheja|bhejey|bhej\s*di(?:ye|ya|e)?|bhejdiye|diye|diya|paid|received|mile|mila)\b/;
 const FUTURE = /\b(?:dunga|dungi|dega|degi|denge|karunga|karungi|karegi|karega|bola|bolta|bolti|will|promise|pakka)\b/;
 const DATE_WORD = /\b(?:agle hafte|next week|aaj|kal|parso|today|tomorrow|(?:next |agle )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|somvar|somwar|mangalvar|mangalwar|budhvar|budhwar|guruvar|guruwar|shukravar|shukrawar|shanivar|shaniwar|ravivar|raviwar))\b|\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[/-]\d{1,2}[/-]\d{4}\b/i;
 const STOP = new Set("i rs inr main mera meri mujhe maine aaj kal parso agle hafte ye yeh ok please pls proof briefing sabse kitna kitne top remind ko ne will pay on today tomorrow monday tuesday wednesday thursday friday saturday sunday somvar somwar mangalvar budhvar guruvar shukravar shanivar ravivar key hum we my order kya kab kahan ka ki ke hai bheje bola bolo dunga".split(" "));
@@ -29,6 +30,19 @@ function nameIn(s) {
   for (const run of s.match(/[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*/g) ?? []) {
     const words = run.split(/\s+/).filter((w) => !STOP.has(w.toLowerCase()));
     if (words.length) return words.join(" ");
+  }
+  return lowerNameIn(s);
+}
+
+// Lower-case fallback ("rahul ne 500 bheje"): a non-stop word right before ne/ka/ko/bola, or right after remind/proof.
+// Customer lookup is case-insensitive, so the name is returned as typed.
+const NOT_NAMES = new Set("sab sabka sabki sabhi sabse order orders payment paisa paise rupay rupaye rupee rupees rakam status balance hisaab hisab khata udhaar udhar baaki baki kitna kitne refund charge all everyone koi kisi kya woh wo yeh ye is us uska iska".split(" "));
+function lowerNameIn(s) {
+  const w = s.toLowerCase().match(/[a-z]+/g) ?? [];
+  const after = w.findIndex((x) => x === "remind" || x === "proof");
+  if (after !== -1 && w[after + 1] && !STOP.has(w[after + 1]) && !NOT_NAMES.has(w[after + 1])) return w[after + 1];
+  for (let i = 0; i + 1 < w.length; i++) {
+    if (/^(?:ne|ka|ki|ko|bola|bolta|bolti|kab)$/.test(w[i + 1]) && w[i].length > 1 && !STOP.has(w[i]) && !NOT_NAMES.has(w[i])) return w[i];
   }
   return undefined;
 }
@@ -46,6 +60,7 @@ export function parseMessage(text, { now, tz = "UTC" } = {}) {
   const t = s.toLowerCase();
   if (/\b(?:refund|charge)\b/.test(t)) return done({ intent: "unknown" }); // refund/charge are parsed in src/parse.mjs
   if (BRIEFING.test(t)) return done({ intent: "briefing" });
+  if (ALL.test(t)) return done({ intent: "top_debtors", limit: 10 }); // list everyone who owes; never acts
   if (TOP.test(t)) {
     const limit = t.match(/\btop (\d{1,2})\b/);
     return done(clean({ intent: "top_debtors", limit: limit ? Number(limit[1]) : undefined }));

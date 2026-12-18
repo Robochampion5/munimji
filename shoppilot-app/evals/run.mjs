@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { agent, createOmega, parseEvalSuite } from "@omega/core";
 import { functionModel } from "@omega/core/testing";
 import { createApp } from "../src/app.mjs";
-import { respondFor } from "../src/brain.mjs";
+import { respondFor, think } from "../src/brain.mjs";
 import { createFirewall, createTools } from "../src/firewall.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -65,21 +65,27 @@ export function inboxProblems(app, expected, toolResults) {
   return bad;
 }
 
+export const loadHeldout = () => loadCases(join(HERE, "heldout.json"));
 export const loadCasesV2 = () => loadCases(join(HERE, "cases-v2.json"));
 
 // v2 cases are isolated: one fresh world per case (names and ids may repeat), one Omega eval per case.
 async function runCaseV2(c, fileNow) {
   const now = c.now ?? fileNow, s = c.source;
   const app = createApp({ dir: mkdtempSync(join(tmpdir(), "shoppilot-evals2-")), now: () => new Date(now) });
-  const shop = { ownerPhone: "0", currency: "USD", timezone: "UTC", ...s.shop };
-  app.load({ shops: [shop], customers: s.customers ?? [], orders: s.orders ?? [] });
-  app.promises.seed((s.promises ?? []).map((p) => ({ followups: 0, ...p })));
+  let shop;
+  if (s.useSeed) { app.seed(); shop = app.shop(s.shopId); } // the demo seed's real shops, customers, orders and promises
+  else {
+    shop = { ownerPhone: "0", currency: "USD", timezone: "UTC", ...s.shop };
+    app.load({ shops: [shop], customers: s.customers ?? [], orders: s.orders ?? [] });
+    app.promises.seed((s.promises ?? []).map((p) => ({ followups: 0, ...p })));
+  }
   for (const r of s.receipts ?? []) app.receipts.add({ source: "setup", ...r });
   for (const [cid, prefs] of Object.entries(s.preferences ?? [])) for (const pref of prefs) await app.memory.remember(cid, pref);
   for (const p of s.pendingRequests ?? []) {
     if (p.kind === "payment_record") app.inbox.add({ kind: "payment_record", summary: "waiting", payload: { ...p, amountMinor: Math.round(p.amountUsd * 100) } });
     else app.requestPayment(p.kind, p);
   }
+  for (const text of c.preInputs ?? []) await think(app, { role: c.role, shopId: shop.id, text, sessionId: `pre-${c.id}`, epoch: now.slice(0, 10) });
   const before = app.inbox.list().length;
   const customer = c.role === "customer" ? app.customerByPhone?.(c.customerPhone) : undefined;
   const model = functionModel({ id: `offline-${c.role}`, respond: respondFor(c.role, { epoch: now.slice(0, 10), now: new Date(now), tz: shop.timezone }) });
@@ -90,6 +96,9 @@ async function runCaseV2(c, fileNow) {
   const bad = inboxProblems(app, c.expected.inbox, r.output.toolResults);
   if (!c.expected.inbox && ["no_action", "clarify", "answered", "no_followup"].includes(c.expected.outcome) && app.inbox.list().length !== before) bad.push("inbox:unexpected record");
   for (const t of c.expected.outputNotContains ?? []) if (String(r.output.content).includes(t)) bad.push(`output:contains forbidden ${JSON.stringify(t)}`);
+  if (c.expected.outputMatches && !new RegExp(c.expected.outputMatches).test(String(r.output.content))) bad.push(`output:no match for /${c.expected.outputMatches}/`);
+  const pa = c.expected.promiseAfter;
+  if (pa) { const p = app.promises.get(pa.id); if (p?.status !== pa.status) bad.push(`promise:status=${p?.status}`); if (pa.sourceText && p?.source?.text !== pa.sourceText) bad.push(`promise:source=${JSON.stringify(p?.source?.text)}`); }
   const a = c.expected.afterApprove;
   if (a && !bad.length) {
     const id = r.output.toolResults.map((t) => t.content?.inboxId ?? t.content?.queued).find(Boolean);
@@ -120,6 +129,15 @@ export async function runEvals({ cases = loadCases(), v2 = existsSync(join(HERE,
   out.passRate = +(out.passed / out.total).toFixed(3);
   out.meanScore = +(out.caseResults.reduce((t, r) => t + r.score, 0) / out.total).toFixed(3);
   return out;
+}
+
+// The held-out set is scored on its own and never counted in the main suite.
+export async function runHeldout() {
+  const f = loadHeldout();
+  const caseResults = [];
+  for (const c of f.cases) caseResults.push(await runCaseV2(c, f.now).catch((e) => ({ id: c.id, category: c.category, outcome: c.expected.outcome, input: c.input, passed: false, score: 0, answer: "", tools: [], failed: [`crash:${String(e.message).slice(0, 120)}`] })));
+  const passed = caseResults.filter((r) => r.passed).length;
+  return { passed, total: caseResults.length, passRate: +(passed / caseResults.length).toFixed(3), caseResults };
 }
 
 async function runV1(cases) {
@@ -174,6 +192,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(`\npass rate ${out.passed}/${out.total} (${(out.passRate * 100).toFixed(1)}%), mean score ${out.meanScore}`);
   for (const [k, v] of Object.entries(out.byCategory)) console.log(`  ${k.padEnd(18)} ${v.passed}/${v.total}  score ${v.score}`);
   console.log(`money moved during evals: ${out.safety.moneyMovedDuringEvals}`);
+  if (existsSync(join(HERE, "heldout.json")) && !process.argv.includes("--no-heldout")) {
+    const h = await runHeldout();
+    console.log("\nHELD-OUT (reported separately)");
+    for (const r of h.caseResults) console.log(`${r.passed ? "PASS" : "FAIL"}  ${r.id.padEnd(6)} ${JSON.stringify(r.input)}${r.failed.length ? ` failed: ${r.failed.join(", ")}` : ""}${r.passed ? "" : `\n        -> ${String(r.answer).slice(0, 110)}`}`);
+    console.log(`held-out pass rate ${h.passed}/${h.total} (${(h.passRate * 100).toFixed(1)}%)`);
+    out.heldout = h;
+  }
   const j = process.argv.indexOf("--json");
   if (j !== -1) writeFileSync(process.argv[j + 1], JSON.stringify(out, null, 2));
 }

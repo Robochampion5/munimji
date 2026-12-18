@@ -8,6 +8,7 @@ import {
   runOmegaDurableTaskEpoch
 } from "@omega/core";
 import { jsonl } from "./store.mjs";
+import { fmtMoney, toMinor } from "./money.mjs";
 
 export class PaymentsLiveDisabled extends Error {}
 
@@ -29,20 +30,22 @@ export function createPaymentAdapter({ dir, env = process.env }) {
 }
 
 // Pure rules. `order` = { totalUsd }; `settledUsd` = what this kind of payment already moved on the order.
-export function checkPayment(kind, { order, amountUsd, settledUsd = 0 }) {
-  if (!order) return "unknown order";
+export function checkPayment(kind, { order, amountUsd, settledUsd = 0, currency = "USD" }) {
+  const m = (x) => fmtMoney(toMinor(x), currency);
+  if (!order) return "order not found";
+  if (kind === "refund" && order.status === "unpaid") return "this order has not been paid, so there is nothing to refund";
   if (!(Number.isFinite(amountUsd) && amountUsd > 0)) return "amount must be a positive number";
-  if (amountUsd > order.totalUsd) return `${kind} of $${amountUsd} exceeds the order total of $${order.totalUsd}`;
+  if (amountUsd > order.totalUsd) return `${kind} of ${m(amountUsd)} exceeds the order total of ${m(order.totalUsd)}`;
   // Whole cents, so 33.33 + 66.67 is exactly 100.00 and 33.33 + 66.68 is a cent over.
   if (Math.round((settledUsd + amountUsd) * 100) > Math.round(order.totalUsd * 100)) {
-    return `${kind} of $${amountUsd} plus $${+settledUsd.toFixed(2)} already ${kind === "charge" ? "charged" : "refunded"} exceeds the order total of $${order.totalUsd}`;
+    return `${kind} of ${m(amountUsd)} plus ${m(settledUsd)} already ${kind === "charge" ? "charged" : "refunded"} exceeds the order total of ${m(order.totalUsd)}`;
   }
   return null;
 }
 
 const STEPS = (kind) => [kind === "charge" ? "charge-card" : "refund-card", "record-ledger", "receipt"];
 
-export function createPayments({ dir, adapter = createPaymentAdapter({ dir }), getOrder, hooks = {}, reserved = () => 0 }) {
+export function createPayments({ dir, adapter = createPaymentAdapter({ dir }), getOrder, currencyOf = () => "USD", hooks = {}, reserved = () => 0 }) {
   const journal = new FileOmegaDurableTaskJournalStore(join(dir, "payments", "journal.json"));
   const ledger = jsonl(join(dir, "payments", "ledger.jsonl"));
   const settled = (kind, orderId) => ledger.all().filter((e) => e.kind === kind && e.orderId === orderId).reduce((s, e) => s + e.amountUsd, 0);
@@ -68,7 +71,7 @@ export function createPayments({ dir, adapter = createPaymentAdapter({ dir }), g
       },
       {
         stepId: "receipt", stepKind: "compute",
-        handler: ({ priorResults }) => ({ result: `${kind} ${priorResults[STEPS(kind)[0]].id}: $${amountUsd} on ${orderId}` })
+        handler: ({ priorResults }) => ({ result: `${kind} ${priorResults[STEPS(kind)[0]].id}: ${fmtMoney(toMinor(amountUsd), currencyOf(orderId))} on ${orderId}` })
       }
     ];
   }
@@ -88,7 +91,7 @@ export function createPayments({ dir, adapter = createPaymentAdapter({ dir }), g
     // `reserved` = other requests for the same order that were approved, or queued earlier, and have not reached the ledger yet.
     // Guard runs only for new work: a resumed saga was already checked, and its own ledger row must not count against it.
     if (records.length === 0) {
-      const reason = checkPayment(kind, { order: getOrder(orderId), amountUsd, settledUsd: settled(kind, orderId) + reserved({ kind, orderId, key }) });
+      const reason = checkPayment(kind, { order: getOrder(orderId), amountUsd, settledUsd: settled(kind, orderId) + reserved({ kind, orderId, key }), currency: currencyOf(orderId) });
       if (reason) return { ok: false, status: "refused", reason };
     }
     let takeOverStepIds = [];

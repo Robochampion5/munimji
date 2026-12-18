@@ -81,9 +81,9 @@ The Omega cookbooks used as references and their offline test results are in `SE
 From `shoppilot-app/`:
 
 ```sh
-pnpm test     # 190 tests, a few seconds, no keys
+pnpm test     # 199 tests, a few seconds, no keys
 pnpm demo     # 14-step offline demo (8 core steps, then a Hinglish day in the life), ends with a RUN LOG
-pnpm evals    # 85 offline eval cases (41 original + 44 v2) scored with Omega's evaluate()
+pnpm evals    # 85 offline eval cases (41 original + 44 v2) scored with Omega's evaluate(), then a separate 17-message held-out set
 pnpm briefing # the owner's morning briefing for every shop (add --shop shop-1)
 ```
 
@@ -143,7 +143,7 @@ v2 cases (written before the v2 code, committed alone as `Phase 5 eval cases (be
 | proof | 0/4 | 4/4 |
 | briefing | 0/3 | 3/3 |
 | self_service | 0/5 | 5/5 |
-| **All 85** | 41/85 (48.2%) | **82/85 (96.5%)** |
+| **All 85** | 41/85 (48.2%) | **85/85 (100%)** (82/85 before Phase 5.1) |
 
 The three failures are the same three old ones. The v2 cases were drafted by a Haiku subagent from the contract, not by hand, so they test what the contract promises, not every phrasing a shopkeeper might use.
 
@@ -151,13 +151,9 @@ No money moved during any eval run. Detail, causes and raw results: `EVALS.md`, 
 
 ## Known limitations
 
-Still failing evals (3 of 85, all from the original 41):
+All 85 main cases pass. The three old failures (rf-13, rf-15, rf-19) were fixed in Phase 5.1 by changing rules: "order not found" wording, shop scope for every owner command, and no refund on an unpaid order.
 
-| Case | Why it fails |
-|---|---|
-| rf-13 | Refund on a non-existent order is refused, but the reason says "unknown order" where the case expects "not found". |
-| rf-15 | An owner of shop-1 can queue a refund on a shop-2 order. Nothing checks which shop the owner belongs to. |
-| rf-19 | A refund on an unpaid order is queued, because the guard never reads the order status. |
+**Held-out set** (`evals/heldout.json`, 17 messages written in the phrasing a real owner or customer uses, run before the parser fixes and kept out of the tuning loop): raw **8/17 (47.1%)**, **16/17 (94.1%)** after the fixes. The one failure, ho-14, is a mistake in the case itself: it expects a balance of 260 but the customer owes 285 (two orders), and the app answers 285. The file was left as written. Details in `EVALS.md`.
 
 Other limits:
 
@@ -165,8 +161,8 @@ Other limits:
 - The opt-out check is two regexes (a "stop / do not / never" word plus a contact word), not a classifier, so unusual phrasings can slip through.
 - Two different explicit keys with the same amount are not treated as duplicates, since an explicit key states intent. Only keyless repeats are.
 - When two pending requests compete for the same order total, the earlier-queued one wins and the later is refused at approval.
-- Hinglish parsing is rules: customer names must be capitalised (`Rahul`, not `rahul`) except after `proof` or `remind`; "day after tomorrow" in English is not parsed; a payment record applies to one order (the customer's open promise order, else the oldest open one, or the order id you name).
-- The refund guard's refusal text still says `$` even for an INR shop. Quiet hours apply only to shops that have a timezone set. The briefing is built, not sent.
+- Hinglish parsing is rules. Names work in any case; a name is the word before ne/ka/ko/bola or after remind/proof, so a one-word last name is enough but unusual sentence shapes may not find a name. "day after tomorrow" in English is not parsed. A payment record applies to one order (the customer's open promise order, else the oldest open one, or the order id you name).
+- A refund on an order still marked `unpaid` is refused even if the customer part-paid it (the order is only marked paid when fully covered). Quiet hours apply only to shops that have a timezone set. The briefing is built, not sent. The CLI `approve` is not scoped to a shop: whoever runs it is the operator.
 - State is plain JSON files with no file locking: run one process at a time.
 - The inbox is ShopPilot's own JSON store, not Omega's PermissionController; promise confirmation is a state machine, not Omega's wait-node workflow; the nightly job is a plain function with once-per-night bookkeeping.
 - The WhatsApp adapter has never run against Meta. Future AGI tracing and evals are not enabled, because platform keys are not available yet; the evals here run locally on Omega's eval runner.

@@ -1,4 +1,4 @@
-# ShopPilot demo script (about 3:00)
+# ShopPilot demo script (2:45 or less)
 
 Runs fully offline. No model, no keys, no WhatsApp. Money moves only in the sandbox ledger.
 
@@ -18,17 +18,16 @@ Runs fully offline. No model, no keys, no WhatsApp. Money moves only in the sand
 
 | Time | On screen | Command (from `shoppilot-app/`) | Say |
 |---|---|---|---|
-| 0:00 to 0:20 | Title line or blank terminal | none | "Small shops chase late payments over WhatsApp. A wrong refund or a double charge costs them real money." |
-| 0:20 to 0:50 | Step 3 to 5 output: promise confirmed, nightly draft, owner approval | `pnpm demo` (scroll to `== 3.` to `== 5.`) | "A customer promises to pay. The nightly job drafts a reminder, but sends nothing. The owner approves it, and only then it goes out on the mock channel." |
-| 0:50 to 1:10 | Step 6: `owner asks: refund ord-2 $60 (order total $45)` and `Refused:` line | same run (scroll to `== 6.`) | "The owner asks for a $60 refund on a $45 order. The system refuses it before anything is queued." |
-| 1:10 to 1:30 | Step 6: duplicate line `Refused: duplicate of inb-8 (same idempotency key)` | same run | "Same key sent twice: the second request is refused as a duplicate." |
-| 1:30 to 1:50 | Step 7: `killed by SIGKILL`, then the retry lines (`in_flight`, `resumed`, `duplicate_blocked`), then `sandbox bank charges for key demo-charge-1: 1` | same run (scroll to `== 7.`) | "The charge process is killed in the middle of the payment. On retry, the bank still holds one charge. Crash-resume finishes the work once, and a second charge with the same key is blocked as a duplicate." |
-| 1:50 to 2:20 | Steps 9 to 11: the Hinglish briefing, `bot: Noted prm-3: 500 by 2026-12-21.` and the proof line quoting `"main kal 500 bhej dunga"` | same run (scroll to `== 9.` to `== 11.`) | "Now a day in a Hindi-speaking shop. The briefing, a promise in Hinglish, and proof of exactly what the customer said. Amounts and dates are worked out in code." |
-| 2:20 to 2:40 | Steps 12 and 13: the Hinglish follow-up draft with the `[SANDBOX payment link, not real]` line, then the payment record approved | same run (scroll to `== 12.` to `== 13.`) | "The owner asks for a reminder. It is only a draft until approved. A payment record moves no money, it just marks the promise kept." |
-| 2:40 to 2:55 | Eval summary: `pass rate 82/85 (96.5%), mean score 0.995` | `pnpm evals` | "85 cases offline, 82 pass. Three older cases still fail, and the limitations say why." |
-| 2:55 to 3:10 | RUN LOG ending `14/14 steps ok. Real money moved: no (sandbox only).` | `pnpm demo` (scroll to the bottom) | "Fourteen checks, all pass. Real money moved: no. It is a sandbox, and the brain is a rule-based stand-in. WhatsApp and a model are the next step." |
+| 0:00 to 0:12 | Blank terminal | none | "Small shops chase late payments over WhatsApp. A wrong refund or a double charge costs real money." |
+| 0:12 to 0:35 | Steps 3 to 5: promise confirmed, nightly draft, owner approval | `pnpm demo` (scroll to `== 3.` to `== 5.`) | "A customer promises to pay. The nightly job drafts a reminder but sends nothing. Only the owner's approval sends it." |
+| 0:35 to 0:55 | Step 6: `owner asks: refund ord-2 $60 (order total $45)` and the `Refused:` line | same run (scroll to `== 6.`) | "A $60 refund on a $45 order is refused before anything is queued." |
+| 0:55 to 1:15 | Step 7: `killed by SIGKILL`, then `in_flight`, `resumed`, `duplicate_blocked`, then `sandbox bank charges for key demo-charge-1: 1` | same run (scroll to `== 7.`) | "The charge process is killed mid-payment. After the retry the bank still holds exactly one charge." |
+| 1:15 to 1:45 | Steps 9 to 11: the Hinglish briefing, `bot: Noted prm-3: ₹500 by 2026-12-21.` and the proof line quoting `"main kal 500 bhej dunga"` | same run (scroll to `== 9.` to `== 11.`) | "Now a day in a Hindi-speaking shop: the briefing, a promise in Hinglish, and proof of exactly what the customer said. Amounts and dates are worked out in code." |
+| 1:45 to 2:10 | Steps 12 and 13: the follow-up draft with the `[SANDBOX payment link, not real]` line, then the payment record approved | same run (scroll to `== 12.` to `== 13.`) | "A reminder is only a draft until the owner approves it. A payment record moves no money; it marks the promise kept." |
+| 2:10 to 2:25 | Step 14: `Refused: refund of ₹5000 exceeds the order total of ₹600` | same run (scroll to `== 14.`) | "Over-total refunds are refused here too, in the shop's own currency." |
+| 2:25 to 2:45 | `pass rate 85/85 (100.0%), mean score 1`, then `held-out pass rate 16/17 (94.1%)`; then the RUN LOG ending `14/14 steps ok. Real money moved: no (sandbox only).` | `pnpm evals`, then the end of `pnpm demo` | "85 offline cases pass, and 16 of 17 unseen messages. Fourteen demo checks pass. No real money moved; the brain is a rule-based stand-in." |
 
-Total: about 3:00. To land nearer 2:30, skip the 1:10 to 1:30 duplicate-key row.
+Total: 2:45. To land nearer 2:15, drop the 0:55 to 1:15 crash row.
 
 ## Notes for the narrator
 
@@ -39,6 +38,6 @@ Total: about 3:00. To land nearer 2:30, skip the 1:10 to 1:30 duplicate-key row.
 
 ## Other commands you can show if asked
 
-- `pnpm test`: 190 tests, all pass.
+- `pnpm test`: 199 tests, all pass.
 - `pnpm briefing`: the owner's morning briefing for each shop.
 - `node evals/run.mjs --json out.json`: writes the full per-case results.

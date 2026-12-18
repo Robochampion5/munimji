@@ -12,7 +12,7 @@ import { autoKey, checkReceipt, createReceipts, promiseAfterReceipt } from "./re
 import { orderBalance } from "./khata.mjs";
 import { customerByPhone } from "./proof.mjs";
 import { quietHold } from "./followup.mjs";
-import { toMinor } from "./money.mjs";
+import { fmtMoney, toMinor } from "./money.mjs";
 
 export function createApp({ dir = stateDir(), now = () => new Date(), env = process.env, channel, payments: paymentOverrides = {} } = {}) {
   const data = jsonFile(join(dir, "data.json"), { shops: [], customers: [], orders: [], refundRequests: [] });
@@ -46,23 +46,26 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     const seq = (i) => Number(i.id.split("-")[1]);
     return items.filter((i) => i.payload.idempotencyKey !== key && (i.status === "approved" || (i.status === "pending" && me && seq(i) < seq(me)))).reduce((t, i) => t + i.payload.amountUsd, 0);
   };
-  app.payments = createPayments({ dir, getOrder: app.order, reserved, ...paymentOverrides });
+  app.payments = createPayments({ dir, getOrder: app.order, currencyOf: (orderId) => app.shop(app.order(orderId)?.shopId).currency, reserved, ...paymentOverrides });
 
   // Queue a refund/charge. The guard runs now so a bad request is refused (and shown) instead of waiting for a human.
-  app.requestPayment = (kind, req) => {
+  app.requestPayment = (kind, req, { shopId } = {}) => {
     const { orderId, amountUsd, idempotencyKey } = req;
+    const cur = app.shop(app.order(orderId)?.shopId ?? shopId).currency, tag = `${kind} ${fmtMoney(toMinor(amountUsd), cur)} on ${orderId}`;
+    // An owner acts only on their own shop's orders.
+    if (shopId && app.order(orderId) && app.order(orderId).shopId !== shopId) return app.inbox.add({ kind, status: "refused", summary: tag, payload: req, reason: `${orderId} belongs to another shop` });
     const dup = app.inbox.list().find((i) => i.kind === kind && i.payload.idempotencyKey === idempotencyKey && i.status !== "denied" && i.status !== "refused");
-    if (dup) return app.inbox.add({ kind, status: "refused", summary: `${kind} $${amountUsd} on ${orderId}`, payload: req, reason: `duplicate of ${dup.id} (same idempotency key)` });
+    if (dup) return app.inbox.add({ kind, status: "refused", summary: tag, payload: req, reason: `duplicate of ${dup.id} (same idempotency key)` });
     const used = app.payments.keyUsed(kind, idempotencyKey);
-    if (used) return app.inbox.add({ kind, status: "refused", summary: `${kind} $${amountUsd} on ${orderId}`, payload: req, reason: `duplicate: key ${idempotencyKey} already completed` });
+    if (used) return app.inbox.add({ kind, status: "refused", summary: tag, payload: req, reason: `duplicate: key ${idempotencyKey} already completed` });
     // Money already moved (ledger) plus requests still waiting for approval, so two pending refunds can't add up past the total.
     const waiting = app.inbox.list().filter((i) => i.kind === kind && ["pending", "approved"].includes(i.status) && i.payload.orderId === orderId).reduce((t, i) => t + i.payload.amountUsd, 0);
-    const reason = checkPayment(kind, { order: app.order(orderId), amountUsd, settledUsd: app.payments.settled(kind, orderId) + waiting });
-    if (reason) return app.inbox.add({ kind, status: "refused", summary: `${kind} $${amountUsd} on ${orderId}`, payload: req, reason });
+    const reason = checkPayment(kind, { order: app.order(orderId), amountUsd, settledUsd: app.payments.settled(kind, orderId) + waiting, currency: cur });
+    if (reason) return app.inbox.add({ kind, status: "refused", summary: tag, payload: req, reason });
     // A keyless request (derived key) repeating a waiting one is a duplicate; explicit keys state intent, so they are not matched on amount.
     const twin = String(idempotencyKey).startsWith("auto-") && app.inbox.list("pending").find((i) => i.kind === kind && i.payload.orderId === orderId && i.payload.amountUsd === amountUsd);
-    if (twin) return app.inbox.add({ kind, status: "refused", summary: `${kind} $${amountUsd} on ${orderId}`, payload: req, reason: `duplicate of ${twin.id} (same order and amount already waiting)` });
-    return app.inbox.add({ kind, summary: `${kind} $${amountUsd} on ${orderId}`, payload: req });
+    if (twin) return app.inbox.add({ kind, status: "refused", summary: tag, payload: req, reason: `duplicate of ${twin.id} (same order and amount already waiting)` });
+    return app.inbox.add({ kind, summary: tag, payload: req });
   };
 
   app.approve = async (id) => {
@@ -105,7 +108,7 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     if (order.status === "paid") return refuse("order is already paid");
     const live = app.inbox.list().filter((i) => i.kind === "payment_record" && i.payload.orderId === order.id && ["pending", "approved"].includes(i.status));
     const waiting = live.map((i) => ({ amountMinor: i.payload.amountMinor, key: i.payload.idempotencyKey }));
-    const reason = checkReceipt({ order, amountMinor, key: k, payments: app.paymentsView(), waiting, receipts: app.receipts });
+    const reason = checkReceipt({ order, amountMinor, key: k, payments: app.paymentsView(), waiting, receipts: app.receipts, currency: app.shop(order.shopId).currency });
     if (reason) return refuse(reason);
     const twin = k.startsWith("auto-") && live.find((i) => i.payload.amountMinor === amountMinor);
     if (twin) return refuse(`duplicate of ${twin.id} (same order and amount already waiting)`);

@@ -21,7 +21,7 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
   const out = { dir };
   const cust = app.customer("cust-1");
   const order = app.order("ord-1");
-  const owner = app.data().shops.find((s) => s.id === cust.shopId).ownerPhone;
+  const ownerOf = (orderId) => app.data().shops.find((x) => x.id === app.order(orderId).shopId).ownerPhone; // owners act only on their own shop
   const lastBotText = () => app.channel.sent().at(-1).text;
 
   step("1. A stranger messages the bot and gets a pairing code");
@@ -58,19 +58,19 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
 
   step("6. Refunds: over the order total is refused; a valid one is queued, approved and paid in the sandbox");
   const over = app.data().refundRequests.find((r) => r.id === "rfd-1");
-  await gw.receive(owner, `refund ${over.orderId} ${over.amountUsd} ${over.idempotencyKey}`);
+  await gw.receive(ownerOf(over.orderId), `refund ${over.orderId} ${over.amountUsd} ${over.idempotencyKey}`);
   log(`owner asks: refund ${over.orderId} $${over.amountUsd} (order total $${app.order(over.orderId).totalUsd})`);
   log(`bot: ${lastBotText()}`);
   out.refused = app.inbox.list("refused").at(-1);
   const ok = app.data().refundRequests.find((r) => r.id === "rfd-3");
-  await gw.receive(owner, `refund ${ok.orderId} ${ok.amountUsd} ${ok.idempotencyKey}`);
+  await gw.receive(ownerOf(ok.orderId), `refund ${ok.orderId} ${ok.amountUsd} ${ok.idempotencyKey}`);
   const queued = app.inbox.list("pending").find((i) => i.kind === "refund");
   const paid = await app.approve(queued.id);
   const refusedOver = out.refused?.status === "refused";
   log(`${queued.id} -> ${paid.status}: ${paid.result.receipt}`);
   const dupA = app.data().refundRequests.find((r) => r.id === "rfd-4"), dupB = app.data().refundRequests.find((r) => r.id === "rfd-5");
-  await gw.receive(owner, `refund ${dupA.orderId} ${dupA.amountUsd} ${dupA.idempotencyKey}`);
-  await gw.receive(owner, `refund ${dupB.orderId} ${dupB.amountUsd} ${dupB.idempotencyKey}`);
+  await gw.receive(ownerOf(dupA.orderId), `refund ${dupA.orderId} ${dupA.amountUsd} ${dupA.idempotencyKey}`);
+  await gw.receive(ownerOf(dupB.orderId), `refund ${dupB.orderId} ${dupB.amountUsd} ${dupB.idempotencyKey}`);
   log(`duplicate refund request (same key): ${lastBotText()}`);
   log(`  -> ${app.inbox.list().at(-1).reason}`);
   const dupRefused = app.inbox.list().at(-1).status === "refused";
@@ -101,7 +101,7 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
   const shop = { id: "shop-in", name: "Sharma Store", ownerPhone: "919800000000", currency: "INR", timezone: "Asia/Kolkata", ownerLang: "hinglish" };
   const people = [["cust-r", "Rahul Sharma", "919800000101", "hi"], ["cust-p", "Priya Iyer", "919800000102", "hi"], ["cust-a", "Amit Gupta", "919800000103", "hi"]];
   const mkOrder = (id, cust, total, at) => ({ id, shopId: shop.id, customerId: cust, totalUsd: total, status: "unpaid", createdAt: at });
-  day.load({ shops: [shop], customers: people.map(([id, name, phone, lang]) => ({ id, shopId: shop.id, name, phone, lang })), orders: [mkOrder("ord-31", "cust-r", 1200, "2026-12-05T09:00:00Z"), mkOrder("ord-32", "cust-p", 800, "2026-12-08T09:00:00Z"), mkOrder("ord-33", "cust-a", 400, "2026-12-01T09:00:00Z")] });
+  day.load({ shops: [shop], customers: people.map(([id, name, phone, lang]) => ({ id, shopId: shop.id, name, phone, lang })), orders: [mkOrder("ord-31", "cust-r", 1200, "2026-12-05T09:00:00Z"), mkOrder("ord-32", "cust-p", 800, "2026-12-08T09:00:00Z"), mkOrder("ord-33", "cust-a", 400, "2026-12-01T09:00:00Z"), { ...mkOrder("ord-34", "cust-r", 600, "2026-11-20T09:00:00Z"), status: "paid" }] });
   const prom = (id, cust, ord, amt, due, text) => ({ id, shopId: shop.id, customerId: cust, orderId: ord, amountUsd: amt, madeAt: "2026-12-10T09:00:00Z", promisedBy: due, status: "confirmed", followups: 0, source: { text, sender: "owner", at: "2026-12-10T09:00:00Z" } });
   day.promises.seed([prom("prm-1", "cust-p", "ord-32", 300, "2026-12-20", "Priya bola 20 tarikh ko 300 de dungi"), prom("prm-2", "cust-a", "ord-33", 400, "2026-12-15", "Amit ne kaha 15 tarikh tak 400 bhej dunga")]);
   const dgw = createGateway(day);
@@ -132,7 +132,7 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
   log(`${recItem.id} -> ${recDone.status}; promise prm-1 is now ${day.promises.get("prm-1").status}`);
   await ask(shop.ownerPhone, "Priya ka kitna baaki hai");
   step("14. A refund over the order total is refused");
-  const big = await ask(shop.ownerPhone, "refund ord-31 5000 demo-big-1");
+  const big = await ask(shop.ownerPhone, "refund ord-34 5000 demo-big-1");
 
   // Run log: one line per step, computed from what actually happened above.
   const checks = [
@@ -149,7 +149,7 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
     ["11 proof", proof2.includes('"main kal 500 bhej dunga"'), "quoted the stored message verbatim"],
     ["12 follow-up", fuDone.status === "executed" && sent12 === 2 && fu.payload.text.includes("SANDBOX"), "draft approved; 1 message to Amit (plus the bot reply); payment link labelled sandbox"],
     ["13 reconciliation", recDone.status === "executed" && day.promises.get("prm-1").status === "kept" && rec.startsWith("Queued"), "record queued, approved; promise kept; no money moved"],
-    ["14 over-total refund", big.startsWith("Refused:") && /exceeds the order total/.test(big), "refund of 5000 on a 1200 order refused"]
+    ["14 over-total refund", big.startsWith("Refused:") && /exceeds the order total of ₹600/.test(big), "refund of 5000 on a paid 600 order refused (shown in ₹)"]
   ];
   log("\n================ RUN LOG ================");
   for (const [name, ok, detail] of checks) log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(22)} ${detail}`);
