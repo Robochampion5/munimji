@@ -1,4 +1,4 @@
-# ShopPilot demo script (about 2:37)
+# ShopPilot demo script (about 2:32)
 
 Everything runs offline in a local chat simulator: no model, no keys, no WhatsApp, no network. Money moves only in the sandbox ledger.
 
@@ -13,17 +13,17 @@ Everything runs offline in a local chat simulator: no model, no keys, no WhatsAp
 
 | Time | Beat (tab shown) | What you see | Say |
 |---|---|---|---|
-| 0:00 to 0:16 | Morning briefing (Inbox) | Hinglish briefing in the owner chat: `Aaj due: 1 (total ₹300)`, overdue ₹400 | "Small shops chase late payments over chat. Every morning the owner gets a briefing in their own language." |
-| 0:16 to 0:38 | Promise in Hinglish (Trace) | Rahul types `main kal 500 bhej dunga`, then `haan`; the owner asks `proof Rahul` and gets the quoted message | "Dates and amounts are worked out in code. Proof quotes his exact words." |
-| 0:38 to 0:57 | Follow-up draft (Inbox) | `Amit ko yaad dila do` makes a draft with a `[SANDBOX payment link, not real]`; Approve; it lands in Amit's chat marked delivered | "A reminder is only a draft until the owner approves it." |
+| 0:00 to 0:17 | Morning briefing (Inbox) | Hinglish briefing in the owner chat: `Aaj due: 1 (total ₹300)`, overdue ₹400 | "Small shops chase late payments over chat. Every morning the owner gets a briefing in their own language." |
+| 0:17 to 0:39 | Promise in Hinglish (Trace) | Rahul types `main kal 500 bhej dunga`, then `haan`; the owner asks `proof Rahul` and gets the quoted message | "Dates and amounts are worked out in code. Proof quotes his exact words." |
+| 0:39 to 0:57 | Follow-up draft (Inbox) | `Amit ko yaad dila do` makes a draft with a `[SANDBOX payment link, not real]`; Approve; it lands in Amit's chat marked delivered | "A reminder is only a draft until the owner approves it." |
 | 0:57 to 1:17 | Payment record (Khata) | `Priya ne 300 bheje` is queued; Approve; `Priya ka kitna baaki hai` | "A payment record moves no money. It marks the promise kept." |
 | 1:17 to 1:33 | Over-total refund (Inbox) | `Refused: refund of ₹5000 exceeds the order total of ₹600` | "Refused before anything is queued, in the shop's own currency." |
-| 1:33 to 1:50 | Duplicate key (Inbox) | `refund ord-34 100 dup-key-1` twice; the second says `Refused: duplicate of inb-N` | "The same key twice is refused. No double refund." |
-| 1:50 to 2:07 | Crash and resume (Trace) | Card: killed by SIGKILL, `in_flight`, `resumed`, `duplicate_blocked`, `sandbox bank charges: 1` | "The process is killed mid-payment. After the retry the bank holds exactly one charge." |
-| 2:07 to 2:21 | Eval scores (Evals) | `85/85` main, `16/17` held-out, the one failing case | "85 offline cases pass, and 16 of 17 unseen messages. One held-out case has a wrong expected number; we left it." |
-| 2:21 to 2:36 | Run log (Run log) | 14 PASS rows, `money moved: no` | "Fourteen checks, computed live. No real money moved. The brain is a rule-based stand-in." |
+| 1:33 to 1:53 | Duplicate key (Inbox) | `refund ord-34 100 dup-key-1` twice; the second says `Refused: duplicate of inb-N` | "The same key twice is refused. No double refund." |
+| 1:53 to 2:09 | Crash and resume (Trace) | Card: killed by SIGKILL, `in_flight`, `resumed`, `duplicate_blocked`, `sandbox bank charges: 1` | "The process is killed mid-payment. After the retry the bank holds exactly one charge." |
+| 2:09 to 2:28 | Eval scores (Evals) | `85/85` main, `16/17` held-out, the one failing case | "85 offline cases pass, and 16 of 17 unseen messages. One held-out case has a wrong expected number; we left it." |
+| 2:28 to 2:32 | Run log (Run log) | 14 PASS rows, `money moved: no`, "Last computed" time | "Fourteen checks, computed once and shown at once. No real money moved. The brain is a rule-based stand-in." |
 
-Controls while recording: Pause and Resume (same button), Step (one beat), Stop, speed 0.5x, 1x, 2x. The Run log beat re-runs the demo in the background, so it can take a few seconds longer than its slot.
+Controls while recording: Pause and Resume (same button), Step (one beat), Stop, speed 0.5x, 1x, 2x. The Run log beat shows the last computed result at once (the server computes it when it starts); the Re-run button recomputes it in a few seconds, and autoplay never presses it.
 
 ## Extra moments you can do by hand (not in the autoplay)
 

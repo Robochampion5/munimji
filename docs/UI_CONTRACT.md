@@ -10,7 +10,10 @@ The UI adds **no business logic**. Every action goes through `app`, `gateway`, `
 |---|---|
 | Manager | `../docs/UI_CONTRACT.md`, `src/ui/sim.mjs` (world, identity, clock, chat transcripts, glue), `src/ui/start.mjs`, `package.json` (`"ui"` script), `test/sim.*.test.mjs`, docs |
 | S1 | `src/ui/server.mjs`, `test/ui.*.test.mjs` |
-| S2 | `public/ui/index.html`, `public/ui/app.js`, `public/ui/styles.css` |
+| S2 | `public/ui/index.html`, `public/ui/app.js`, `public/ui/styles.css`, `scripts/contrast.mjs` |
+| S4 | `test/security.*.test.mjs`, `../docs/THREAT_MODEL.md` (read-only on `src/`) |
+| S5 | `src/security/*`, `test/security.unit.*.test.mjs` |
+| S6 | nothing (fresh-clone verifier) |
 | S3 | `src/trace.mjs`, `src/ui/demo-script.mjs`, hook lines in `src/brain.mjs`, `src/firewall.mjs`, `src/app.mjs` (only `app.trace?.emit(...)` calls), `test/trace.test.mjs`, `test/script.test.mjs` |
 
 Nobody else edits those files. Existing tests must keep passing.
@@ -24,14 +27,15 @@ The page never says who it is. The server keeps a **session**: `{ shopId, custom
 
 ## HTTP API
 
-Base: `http://127.0.0.1:<port>` (default `4173`, bound to `127.0.0.1` only). All bodies and replies are JSON (`content-type: application/json; charset=utf-8`). Errors: `{ "error": "<message>" }` with status 400 (bad input), 403 (host/origin), 404, 405, 413 (body over 16 KB), 415 (POST without `application/json`), 500.
+Base: `http://127.0.0.1:<port>` (default `4173`, bound to `127.0.0.1` only). All bodies and replies are JSON (`content-type: application/json; charset=utf-8`). Errors: `{ "error": "<message>" }` with status 400 (bad input), 403 (host/origin/token), 404, 405, 413 (body over 16 KB), 415 (POST without `application/json`), 429 (rate limit, with `retry-after` seconds), 500.
 
 Request checks (every route, including static files and the event stream):
 1. `Host` must be exactly `127.0.0.1:<port>` or `localhost:<port>` (the port of the socket). Otherwise 403.
 2. If an `Origin` header is present it must be `http://127.0.0.1:<port>` or `http://localhost:<port>`. Otherwise 403. (curl sends none: allowed.)
 3. No CORS headers, ever. `OPTIONS` answers 405.
-4. POST needs `content-type: application/json`, else 415. Unknown routes 404, wrong method 405.
-5. Every response carries `x-content-type-options: nosniff`, `cache-control: no-store`, and static pages carry `content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. So the page may not use inline scripts, inline `<style>`, or `style="..."` attributes (setting `element.style.x = ...` from JS is fine).
+4. **(7.2) Token.** Every POST needs header `x-shoppilot-token: <token>`, else 403 `{"error":"missing or wrong token"}`. The token is random per server run (`crypto.randomBytes(32)` hex), compared in constant time, and handed to the page only inside `GET /` as `<meta name="shoppilot-token" content="...">` (the server replaces the placeholder `__TOKEN__` in `index.html`). Never in a URL. GETs and the event stream need no token. `createUiServer(sim, { token })` accepts a fixed token for tests.
+4b. POST needs `content-type: application/json`, else 415. Unknown routes 404, wrong method 405.
+5. Every response carries `x-content-type-options: nosniff`, `cache-control: no-store`, `referrer-policy: no-referrer`, and static pages carry `content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. So the page may not use inline scripts, inline `<style>`, or `style="..."` attributes (setting `element.style.x = ...` from JS is fine).
 
 | Method and path | Request body | Response |
 |---|---|---|
@@ -43,7 +47,7 @@ Request checks (every route, including static files and the event stream):
 | `POST /api/clock` | `{ "add": "1h" }` or `{ "add": "1d" }` or `{ "set": "2026-12-20T21:30" }` | `{ "clock": Clock, "released": [Message] }`. `set` is a wall-clock time in the **session shop's timezone** (also accepts a full ISO string with `Z` or an offset). Moving the clock calls `app.releaseHeld()`: held follow-ups whose `sendAfter` has passed are sent and returned as `released` (they also appear in the customer chat). Only the virtual clock moves; the system clock is never touched. |
 | `GET /api/chat/owner` | none | `{ "messages": [Message] }` for the owner phone of the session shop |
 | `GET /api/chat/customer` | none | `{ "messages": [Message] }` for the session customer |
-| `POST /api/chat/owner` | `{ "text": "briefing" }` | `{ "messages": [Message], "traceId": "tr-3" }`. `messages` = the new inbound message plus every outbound message this turn produced for that phone. `text` 1 to 500 chars, else 400. |
+| `POST /api/chat/owner` | `{ "text": "briefing" }` | `{ "messages": [Message], "traceId": "tr-3" }`. `messages` = the new inbound message plus every outbound message this turn produced for that phone. `text` 1 to 2000 characters (`LIMITS.messageChars`), no control characters or malformed Unicode (see SECURITY_CONTRACT), else 400. More than 30 messages a minute from one phone: 429. |
 | `POST /api/chat/customer` | `{ "text": "main kal 500 bhej dunga" }` | same shape |
 | `GET /api/inbox?status=open` | none | `{ "items": [InboxItem] }`. `status` is `open` (default: pending and held), `all`, or one inbox status. Only the session shop's items. |
 | `POST /api/inbox/:id/approve` | `{}` | `{ "item": InboxItem, "messages": [Message], "traceId": "tr-9" }`. Goes through `app.approve(id, { shopId })`. A follow-up in quiet hours comes back `held` with `sendAfter`. |
@@ -54,7 +58,9 @@ Request checks (every route, including static files and the event stream):
 | `GET /api/trace` | none | `{ "traces": [Trace] }` newest first, at most 50, session shop and system traces |
 | `GET /api/trace/:id` | none | `Trace` or 404 |
 | `GET /api/evals` | none | `Evals` (below) |
-| `GET /api/runlog` | none | `{ "steps": [{ "name", "ok", "detail" }], "passed": 14, "total": 14, "moneyMoved": false }`. Computed live by running `runDemo()` in a throwaway temp dir (a few seconds). |
+| `GET /api/runlog` | none | `{ "steps": [{ "name", "ok", "detail" }], "passed": 14, "total": 14, "moneyMoved": false, "computedAt": ISO (real time), "cached": true }`. **(7.1) Returns the last computed result immediately**; the sim computes one in the background at start (`sim.warmRunlog()`) and on first call if none exists. Phone numbers inside `detail` are masked. |
+| `POST /api/runlog` | `{}` | Same shape with `"cached": false`. Re-runs `runDemo()` in a throwaway temp dir (a few seconds) and replaces the cache. Autoplay never calls it; only the "Re-run" button does. |
+| `POST /api/customer/erase` | `{ "customerId": "cust-r" }` | `{ "erased": true, "customerId", "recordsErased": n }`. Erases that customer (SECURITY_CONTRACT, Erasure). The customer must belong to the session shop, else 404. |
 | `GET /api/script` | none | `{ "beats": [Beat], "constants": { "typeMsPerChar": 45, "replyWaitMs": 600 }, "totalMsAt1x": 158000 }` |
 | `GET /api/events` | none | Server-sent events (below) |
 | `GET /`, `/app.js`, `/styles.css` | none | The three static files from `public/ui/` (allow-list; any other path is 404; no directory traversal) |
@@ -91,6 +97,10 @@ data: {"seq":12,"type":"chat","slot":"owner"}
 ```
 `type` is one of `chat` (`slot`: `"owner"` or `"customer"`), `inbox`, `clock`, `session`, `reset`, `trace` (`traceId`). `seq` rises by 1 per event. The page reacts by refetching the matching endpoint. A comment line `: ping` is sent every 15 s. No replay: on connect the page fetches everything once. The stream closes cleanly when the server stops.
 
+## Trace order (7.1)
+
+Events are in **causal order**: `intent`, then for each tool call the `tool` event (emitted when the call **starts**, `detail.outcome` filled in when it returns), then the `guard` events that call triggered, then the `record` event, and the reply is `Trace.reply`. A test asserts that for a refund request the sequence is `intent` < `tool request_refund` < `guard request_refund`. `seq` is assigned at emit time, so the order is the seq order.
+
 ## Trace (local trace)
 
 Observation only. Called the **local trace**, never "Future AGI tracing". Kept in memory, per world, lost on reset.
@@ -108,7 +118,7 @@ TraceEvent { seq, type: "intent" | "tool" | "guard" | "record" | "note", label: 
 - `record`: a source record read, for example the promise or order a reply was based on (ids in `refs`).
 - `note`: free text for system traces (crash demo steps).
 
-`src/trace.mjs` exports `createTraceStore({ now })` returning `{ begin({ slot, actor, shopId, input }) -> id, emit(type, label, detail, refs), end(id, reply), get(id), list({ limit, shopId }), attach(app) }`. `attach(app)` sets `app.trace = { emit }`. `emit` drops events when no trace is open and **never throws**. All hooks are `app.trace?.emit(...)` (or the `trace` handed to `respondFor`), so with no trace attached nothing changes. Nothing in `payments.mjs` or the guard reads the trace. Requests are serialised by the sim, so one trace is open at a time.
+`src/trace.mjs` exports `createTraceStore({ now, redact })` returning `{ begin({ slot, actor, shopId, input, customerId }) -> id, emit(type, label, detail, refs), end(id, reply), get(id), list({ limit, shopId }), purgeCustomer(customerId) -> count, clear(), attach(app) }`. `redact` is an optional `(string) -> string` applied to every stored string (input, reply, labels, detail values); default identity. `purgeCustomer` deletes every trace whose `customerId` (from `begin`) or any event `refs.customerId` equals the id. `clear()` drops all traces. `attach(app)` sets `app.trace = { emit }`. `emit` drops events when no trace is open and **never throws**. All hooks are `app.trace?.emit(...)` (or the `trace` handed to `respondFor`), so with no trace attached nothing changes. Nothing in `payments.mjs` or the guard reads the trace. Requests are serialised by the sim, so one trace is open at a time.
 
 ## Virtual clock
 
@@ -131,7 +141,11 @@ Step { do: "say", actor: "owner" | "customer", text, expect?: "<regex source>" }
      { do: "approve", kind: "followup" | "payment_record" | "refund" }   // approve the newest pending item of that kind (button click)
      { do: "tab", tab }                            // highlight/open a control-room tab
 ```
-Timing at 1x: for a `say` step, `text.length * 45` ms of typing, then `600` ms wait for the reply; every other step costs `600` ms; after the last step of a beat, `holdMs`. Speeds 0.5x, 1x, 2x divide the time. Total at 1x: between 150 000 and 165 000 ms. Beats, in order: (1) morning briefing in Hinglish, (2) customer Hinglish promise (`main kal 500 bhej dunga`, `haan`) then the owner asks `proof Rahul`, (3) `Amit ko yaad dila do` draft, select customer Amit, approve the follow-up, (4) reconciliation `Priya ne 300 bheje`, approve the record, `Priya ka kitna baaki hai`, (5) refused over-total refund `refund ord-34 5000 demo-big-1` (shows ₹), (6) duplicate key: `refund ord-34 100 dup-key-1` twice, second is refused, (7) crash and resume, (8) eval scores (tab `evals`), (9) run log (tab `runlog`). Deterministic: the same from a fresh Reset, no randomness, no wall-clock reads.
+Timing at 1x: for a `say` step, `text.length * 45` ms of typing, then `600` ms wait for the reply; every other step costs `600` ms; after the last step of a beat, `holdMs`. Speeds 0.5x, 1x, 2x divide the time. Total at 1x: at most 165 000 ms (2:45). The run log beat shows the cached result, so it holds for `holdMs` only. Beats, in order: (1) morning briefing in Hinglish, (2) customer Hinglish promise (`main kal 500 bhej dunga`, `haan`) then the owner asks `proof Rahul`, (3) `Amit ko yaad dila do` draft, select customer Amit, approve the follow-up, (4) reconciliation `Priya ne 300 bheje`, approve the record, `Priya ka kitna baaki hai`, (5) refused over-total refund `refund ord-34 5000 demo-big-1` (shows ₹), (6) duplicate key: `refund ord-34 100 dup-key-1` twice, second is refused, (7) crash and resume, (8) eval scores (tab `evals`), (9) run log (tab `runlog`). Deterministic: the same from a fresh Reset, no randomness, no wall-clock reads.
+
+## Phone-shaped chats and accessibility (7.1, S2)
+
+Each chat is a rounded phone frame: status bar (virtual shop time), chat header with contact name, initials avatar and an "online" label, message bubbles with generic delivery ticks (sent, delivered; plain text or CSS shapes, no brand icons), date separators between virtual days, a typing indicator (three dots) shown before a bot reply and removed when it lands, and smooth auto-scroll to the newest message (instant when `prefers-reduced-motion`). Generic styling only: no WhatsApp name, logo, icons or exact colours. Control room: restrained palette, strong hierarchy. Each chat has `role="log"` with `aria-live="polite"` for new messages, labelled controls, a logical tab order, visible `:focus-visible` rings, Esc closes popovers and returns focus to the trigger. Layout has no horizontal overflow at 1280px. `scripts/contrast.mjs` (repo-root `scripts/`, S2) reads the colour tokens from `styles.css`, prints the contrast ratio of every text/background pair and button, and exits non-zero below 4.5:1 (body text) or 3:1 (large text, UI borders).
 
 ## Frontend rules (S2)
 
@@ -149,7 +163,10 @@ sim.chat(slot)                   -> { messages }        // slot "owner" | "custo
 sim.send(slot, text)             -> { messages, traceId }
 sim.inbox(status)                -> { items }
 sim.decide(id, "approve"|"reject") -> { item, messages?, traceId }
-sim.khata()  sim.briefing()  sim.crash()  sim.traces()  sim.trace(id)  sim.evals()  sim.runlog()  sim.script()
+sim.khata()  sim.briefing()  sim.crash()  sim.traces()  sim.trace(id)  sim.evals()  sim.script()
+sim.runlog()        -> cached result (computes once if none)     sim.rerunRunlog() -> fresh result    sim.warmRunlog()
+sim.erase(customerId) -> { erased, customerId, recordsErased }
+createSim({ rateLimit: { limit: 30, windowMs: 60000 } | null })   // per phone; null disables (tests)
 sim.subscribe(fn) -> unsubscribe  // fn({ seq, type, ... }) per event
 ```
 Tests for `server.mjs` use a fake `sim` object with these methods, so they do not depend on the manager's file.
