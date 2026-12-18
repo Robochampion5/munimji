@@ -81,7 +81,7 @@ The Omega cookbooks used as references and their offline test results are in `SE
 From `shoppilot-app/`:
 
 ```sh
-pnpm test     # 199 tests, a few seconds, no keys
+pnpm test     # 204 tests, a few seconds, no keys
 pnpm demo     # 14-step offline demo (8 core steps, then a Hinglish day in the life), ends with a RUN LOG
 pnpm evals    # 85 offline eval cases (41 original + 44 v2) scored with Omega's evaluate(), then a separate 17-message held-out set
 pnpm briefing # the owner's morning briefing for every shop (add --shop shop-1)
