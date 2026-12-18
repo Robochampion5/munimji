@@ -51,6 +51,17 @@ export function plan(text, role, ctx = {}) {
   return undefined;
 }
 
+// Observation only: labels the rule that matched (same parsers as plan()). Never read by the guard; never throws.
+export function traceIntent(trace, text, role, ctx, call) {
+  if (!trace) return;
+  try {
+    const cmd = role === "owner" ? parseOwnerCommand(text) : undefined;
+    const msg = parseMessage(text, { now: ctx.now ?? new Date(), tz: ctx.tz });
+    const label = cmd ? `owner_command:${cmd.name ? cmd.name.slice("request_".length) : /\bcharge\b/i.test(text) ? "charge" : "refund"}` : `parse:${msg.intent ?? (msg.ask ? "ask" : "unknown")}`;
+    trace.emit("intent", label, { lang: msg.lang, planned: call?.name ?? (call?.ask ? "ask" : call?.say ? "say" : "none") });
+  } catch { /* observation only */ }
+}
+
 const say = (name, out) => {
   if (out.error) return `Sorry: ${out.error}`;
   if (out.queued) return `Drafted follow-up ${out.queued}: "${out.text}" Waiting for owner approval.`;
@@ -78,7 +89,7 @@ function respondSystem(request, { epoch }) {
   return toolCall("queue_followup", { promiseId: last.output.promise.id, text: composeFollowup(last.output), epoch });
 }
 
-export function respondFor(role, { epoch, now, tz } = {}) {
+export function respondFor(role, { epoch, now, tz, trace } = {}) {
   return (request) => {
     if (role === "system") return respondSystem(request, { epoch });
     const outs = toolOutputs(request);
@@ -87,6 +98,7 @@ export function respondFor(role, { epoch, now, tz } = {}) {
       return { content: denial(o.output) ?? say(o.name, o.output) };
     }
     const call = plan(userText(request), role, { now, tz });
+    traceIntent(trace, userText(request), role, { now, tz }, call);
     if (call?.say) return { content: call.say };
     if (call?.ask) return { content: `Clarify: ${call.ask} No action taken.` };
     return call
@@ -97,7 +109,7 @@ export function respondFor(role, { epoch, now, tz } = {}) {
 
 export async function think(app, { role, customerId, shopId, text, sessionId, epoch }) {
   const shop = app.shop(shopId ?? app.customer(customerId)?.shopId);
-  const model = functionModel({ id: "offline-rules", respond: respondFor(role, { epoch, now: app.now(), tz: shop.timezone }) });
+  const model = functionModel({ id: "offline-rules", respond: respondFor(role, { epoch, now: app.now(), tz: shop.timezone, trace: app.trace }) });
   const result = await runAgent(
     { id: "shoppilot", name: "ShopPilot", instructions: "Help the shop and its customers. Use tools; never act directly.", model: model.id, tools: createTools(app, { customerId, shopId: role === "system" ? undefined : shop.id, messageText: text }) },
     text,

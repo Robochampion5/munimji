@@ -4,6 +4,7 @@ import { fmtMoney, toMinor } from "./money.mjs";
 import { chooseOrder } from "./reconcile.mjs";
 import { followupFacts, queueFollowup, v2Tools } from "./v2.mjs";
 import { composePreActionAuthorizers, createDefaultDenyPreActionAuthorizer, tool } from "@omega/core";
+import { traceTools } from "./trace.mjs"; // observation only: wraps execute to report to app.trace
 
 // roles: owner (shop owner), customer (approved customer), system (nightly job). "deny" = never.
 export const RULES = {
@@ -46,7 +47,7 @@ export function createFirewall({ role, seen = [] }) {
 const denied = (name) => () => { throw new Error(`${name} must never run: it is denied by the firewall`); };
 
 export function createTools(app, { customerId, shopId, messageText } = {}) {
-  return [
+  return traceTools(app, [
     tool({ name: "lookup_order", description: "Look up an order.", inputSchema: { orderId: "string" }, annotations: { readOnly: true },
       execute: ({ orderId }) => { const o = app.order(orderId); return o && (!shopId || o.shopId === shopId) ? o : { error: "not found" }; } }),
     tool({ name: "lookup_promise", description: "Facts about a promise: the promise, its order, the customer, stored preferences and waiting follow-ups.", inputSchema: { promiseId: "string" }, annotations: { readOnly: true },
@@ -74,5 +75,5 @@ export function createTools(app, { customerId, shopId, messageText } = {}) {
     tool({ name: "send_message", description: "Send a message directly.", inputSchema: { to: "string", text: "string" }, execute: denied("send_message") }),
     tool({ name: "issue_refund", description: "Refund directly.", inputSchema: { orderId: "string", amountUsd: "number" }, execute: denied("issue_refund") }),
     tool({ name: "charge_card", description: "Charge directly.", inputSchema: { orderId: "string", amountUsd: "number" }, execute: denied("charge_card") })
-  ];
+  ]);
 }

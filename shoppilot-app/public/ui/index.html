@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShopPilot Simulator</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">ShopPilot</div>
+
+  <label class="field">
+    <span>Shop</span>
+    <select id="shopSelect"></select>
+  </label>
+
+  <div class="clock">
+    <span id="clockText">Loading clock...</span>
+    <span id="quietTag" class="tag" hidden>quiet hours</span>
+  </div>
+
+  <div class="clock-controls">
+    <button type="button" id="plus1h">+1 hour</button>
+    <button type="button" id="plus1d">+1 day</button>
+    <div class="anchor">
+      <button type="button" id="setTimeBtn" aria-expanded="false" aria-controls="setPopover">Set time</button>
+      <div id="setPopover" class="popover" role="dialog" aria-label="Set virtual time" hidden>
+        <label class="stack">
+          <span>Virtual time in the shop timezone</span>
+          <input type="datetime-local" id="setTimeInput">
+        </label>
+        <div class="row">
+          <button type="button" id="setTimeApply" class="primary">Apply</button>
+          <button type="button" id="setTimeCancel">Cancel</button>
+        </div>
+        <p id="setTimeError" class="notice error" hidden role="alert"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="top-actions">
+    <button type="button" id="resetBtn"><span class="long">Reset demo data</span><span class="short">Reset</span></button>
+    <button type="button" id="playBtn" class="primary">Play demo</button>
+    <div class="anchor">
+      <button type="button" id="aboutBtn" aria-label="About the simulator" aria-expanded="false" aria-controls="aboutPanel"><span class="about-label">About</span></button>
+      <div id="aboutPanel" class="popover about" role="dialog" aria-label="About this simulator" hidden>
+        <p>Local simulator. It is not connected to WhatsApp or to any network service.</p>
+        <p>The brain is rule-based. No model is used.</p>
+        <p>Money is sandbox only: no real payment moves.</p>
+        <div class="row"><button type="button" id="aboutClose">Close</button></div>
+      </div>
+    </div>
+    <span class="badge">SANDBOX: no real money, simulated chat</span>
+    <span id="streamNote" class="stream-note" role="status" hidden>Reconnecting to the live feed...</span>
+  </div>
+</header>
+
+<main class="workspace">
+  <section class="phone" aria-labelledby="ownerTitle">
+    <header class="phone-head">
+      <h2 id="ownerTitle">Owner</h2>
+      <span id="ownerShop" class="muted"></span>
+    </header>
+    <p id="ownerError" class="notice error" hidden role="alert"></p>
+    <div id="ownerLog" class="log" role="log" aria-live="polite" aria-label="Owner chat"></div>
+    <form id="ownerForm" class="composer">
+      <label class="sr-only" for="ownerInput">Message as the owner</label>
+      <input id="ownerInput" type="text" maxlength="500" autocomplete="off">
+      <button type="submit">Send</button>
+    </form>
+  </section>
+
+  <section class="phone" aria-labelledby="customerTitle">
+    <header class="phone-head">
+      <h2 id="customerTitle">Customer</h2>
+      <label class="sr-only" for="customerSelect">Chatting customer</label>
+      <select id="customerSelect"></select>
+    </header>
+    <p id="customerError" class="notice error" hidden role="alert"></p>
+    <div id="customerLog" class="log" role="log" aria-live="polite" aria-label="Customer chat"></div>
+    <form id="customerForm" class="composer">
+      <label class="sr-only" for="customerInput">Message as the customer</label>
+      <input id="customerInput" type="text" maxlength="500" autocomplete="off">
+      <button type="submit">Send</button>
+    </form>
+  </section>
+
+  <section class="control" aria-labelledby="controlTitle">
+    <header class="control-head">
+      <h2 id="controlTitle">Control room</h2>
+      <div class="row">
+        <button type="button" id="briefingBtn">Run morning briefing</button>
+        <button type="button" id="crashBtn">Simulate crash and resume</button>
+      </div>
+    </header>
+    <p id="actionError" class="notice error" hidden role="alert"></p>
+    <section id="crashCard" class="card" aria-label="Crash and resume result" hidden></section>
+
+    <div class="tabs" role="tablist" aria-label="Control room sections">
+      <button type="button" role="tab" id="tab-inbox" data-tab="inbox" aria-controls="panel-inbox" aria-selected="true" tabindex="0">Inbox</button>
+      <button type="button" role="tab" id="tab-khata" data-tab="khata" aria-controls="panel-khata" aria-selected="false" tabindex="-1">Khata</button>
+      <button type="button" role="tab" id="tab-trace" data-tab="trace" aria-controls="panel-trace" aria-selected="false" tabindex="-1">Trace</button>
+      <button type="button" role="tab" id="tab-evals" data-tab="evals" aria-controls="panel-evals" aria-selected="false" tabindex="-1">Evals</button>
+      <button type="button" role="tab" id="tab-runlog" data-tab="runlog" aria-controls="panel-runlog" aria-selected="false" tabindex="-1">Run log</button>
+    </div>
+
+    <div id="panel-inbox" class="tabpanel" role="tabpanel" aria-labelledby="tab-inbox">
+      <p id="inboxError" class="notice error" hidden role="alert"></p>
+      <div id="inboxList" class="cards"></div>
+      <details id="refusedBlock" class="refused" hidden>
+        <summary>Refused items</summary>
+        <div id="refusedList" class="cards"></div>
+      </details>
+    </div>
+
+    <div id="panel-khata" class="tabpanel" role="tabpanel" aria-labelledby="tab-khata" hidden>
+      <p id="khataError" class="notice error" hidden role="alert"></p>
+      <div id="khataBody"></div>
+    </div>
+
+    <div id="panel-trace" class="tabpanel" role="tabpanel" aria-labelledby="tab-trace" hidden>
+      <p id="traceError" class="notice error" hidden role="alert"></p>
+      <div id="traceList" class="trace-list"></div>
+    </div>
+
+    <div id="panel-evals" class="tabpanel" role="tabpanel" aria-labelledby="tab-evals" hidden>
+      <p id="evalsError" class="notice error" hidden role="alert"></p>
+      <div id="evalsBody"></div>
+    </div>
+
+    <div id="panel-runlog" class="tabpanel" role="tabpanel" aria-labelledby="tab-runlog" hidden>
+      <div class="row">
+        <button type="button" id="runAgainBtn">Run again</button>
+        <span id="runlogStatus" class="muted" role="status"></span>
+      </div>
+      <p id="runlogError" class="notice error" hidden role="alert"></p>
+      <div id="runlogBody"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="playback" aria-label="Demo playback">
+  <div class="pb-info">
+    <p id="beatTitle" class="beat-title">Autoplay is idle.</p>
+    <p id="beatNarration" class="beat-narration"></p>
+    <p id="beatNote" class="notice amber" hidden role="status"></p>
+    <p id="playError" class="notice error" hidden role="alert"></p>
+    <progress id="beatProgress" max="100" value="0" aria-label="Demo progress"></progress>
+  </div>
+  <div class="pb-controls">
+    <button type="button" id="pauseBtn" disabled>Pause</button>
+    <button type="button" id="stepBtn" disabled>Step</button>
+    <button type="button" id="stopBtn" disabled>Stop</button>
+    <div class="speed" role="group" aria-label="Playback speed">
+      <button type="button" data-speed="0.5" aria-pressed="false">0.5x</button>
+      <button type="button" data-speed="1" aria-pressed="true">1x</button>
+      <button type="button" data-speed="2" aria-pressed="false">2x</button>
+    </div>
+  </div>
+</footer>
+
+<div id="tracePopover" class="popover trace-pop" role="dialog" aria-label="Why this reply" hidden>
+  <div class="row between">
+    <h3>Why this reply</h3>
+    <button type="button" id="traceClose">Close</button>
+  </div>
+  <div id="traceBody"></div>
+</div>
+
+<script src="/app.js" defer></script>
+</body>
+</html>

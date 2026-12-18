@@ -29,9 +29,14 @@
 **5. Results**
 - Offline evals: 85 of 85 pass. The original 41 went from 20 to 41; the 44 new v2 cases from 3 to 44.
 - Held-out set of 17 unseen messages: 8 pass before the fixes, 16 after.
-- 199 unit tests pass.
+- 278 unit tests pass.
 - Demo RUN LOG: 14 of 14 steps pass, including a Hinglish day in the life; no real money moves.
 - Speaker note: "These are offline checks on our own cases. They are not a benchmark."
+
+**5b. Live demo: the simulator**
+- A local chat simulator (`pnpm ui`): owner chat, customer chat and a control room with Inbox, Khata, Trace, Evals and Run log. Not connected to any messaging service.
+- "Play demo" runs the nine beats from `DEMO.md`; every bot reply has a "Why?" trace.
+- Speaker note: "Same code as the command line. The page adds no rules of its own."
 
 **6. Honest limits and next steps**
 - Held-out ho-14 fails (wrong number in the case itself).

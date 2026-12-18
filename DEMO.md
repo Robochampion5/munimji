@@ -1,43 +1,43 @@
-# ShopPilot demo script (2:45 or less)
+# ShopPilot demo script (about 2:37)
 
-Runs fully offline. No model, no keys, no WhatsApp. Money moves only in the sandbox ledger.
+Everything runs offline in a local chat simulator: no model, no keys, no WhatsApp, no network. Money moves only in the sandbox ledger.
 
 ## Before you record
 
-- [ ] Clean terminal, large font, dark background, window about 100 columns wide.
-- [ ] From the repo root (`shoppilot/`), run `./scripts/setup.sh` once beforehand.
-- [ ] Then `cd shoppilot-app`.
-- [ ] No keys or `.env` needed. The demo only writes to a temp folder.
-- [ ] Choose a capture method (below) and do one dry run.
+- [ ] From the repo root run `./scripts/setup.sh` once, then `cd shoppilot-app && pnpm ui`.
+- [ ] Open `http://127.0.0.1:4173/?present=1` (recording mode: larger type, hidden phone scrollbars) in a 1920x1080 window.
+- [ ] Press **Reset**, set speed **1x**, do one dry run of **Play demo**, then Reset again.
+- [ ] No keys or `.env` needed. The simulator writes only to a temp folder.
 
-**Capture method.** Either:
-- **Live:** run `pnpm demo` once, let it finish, then scroll up to each step while you talk. The whole run takes a few seconds, so keep the scroll slow.
-- **Pre-recorded output (safer):** run `pnpm demo | tee demo-run.txt` before recording, then on camera show that file with `less`. Narrate over it.
+## Script (Play demo follows these beats; the times are at 1x)
 
-## Script
-
-| Time | On screen | Command (from `shoppilot-app/`) | Say |
+| Time | Beat (tab shown) | What you see | Say |
 |---|---|---|---|
-| 0:00 to 0:12 | Blank terminal | none | "Small shops chase late payments over WhatsApp. A wrong refund or a double charge costs real money." |
-| 0:12 to 0:35 | Steps 3 to 5: promise confirmed, nightly draft, owner approval | `pnpm demo` (scroll to `== 3.` to `== 5.`) | "A customer promises to pay. The nightly job drafts a reminder but sends nothing. Only the owner's approval sends it." |
-| 0:35 to 0:55 | Step 6: `owner asks: refund ord-2 $60 (order total $45)` and the `Refused:` line | same run (scroll to `== 6.`) | "A $60 refund on a $45 order is refused before anything is queued." |
-| 0:55 to 1:15 | Step 7: `killed by SIGKILL`, then `in_flight`, `resumed`, `duplicate_blocked`, then `sandbox bank charges for key demo-charge-1: 1` | same run (scroll to `== 7.`) | "The charge process is killed mid-payment. After the retry the bank still holds exactly one charge." |
-| 1:15 to 1:45 | Steps 9 to 11: the Hinglish briefing, `bot: Noted prm-3: ₹500 by 2026-12-21.` and the proof line quoting `"main kal 500 bhej dunga"` | same run (scroll to `== 9.` to `== 11.`) | "Now a day in a Hindi-speaking shop: the briefing, a promise in Hinglish, and proof of exactly what the customer said. Amounts and dates are worked out in code." |
-| 1:45 to 2:10 | Steps 12 and 13: the follow-up draft with the `[SANDBOX payment link, not real]` line, then the payment record approved | same run (scroll to `== 12.` to `== 13.`) | "A reminder is only a draft until the owner approves it. A payment record moves no money; it marks the promise kept." |
-| 2:10 to 2:25 | Step 14: `Refused: refund of ₹5000 exceeds the order total of ₹600` | same run (scroll to `== 14.`) | "Over-total refunds are refused here too, in the shop's own currency." |
-| 2:25 to 2:45 | `pass rate 85/85 (100.0%), mean score 1`, then `held-out pass rate 16/17 (94.1%)`; then the RUN LOG ending `14/14 steps ok. Real money moved: no (sandbox only).` | `pnpm evals`, then the end of `pnpm demo` | "85 offline cases pass, and 16 of 17 unseen messages. Fourteen demo checks pass. No real money moved; the brain is a rule-based stand-in." |
+| 0:00 to 0:16 | Morning briefing (Inbox) | Hinglish briefing in the owner chat: `Aaj due: 1 (total ₹300)`, overdue ₹400 | "Small shops chase late payments over chat. Every morning the owner gets a briefing in their own language." |
+| 0:16 to 0:38 | Promise in Hinglish (Trace) | Rahul types `main kal 500 bhej dunga`, then `haan`; the owner asks `proof Rahul` and gets the quoted message | "Dates and amounts are worked out in code. Proof quotes his exact words." |
+| 0:38 to 0:57 | Follow-up draft (Inbox) | `Amit ko yaad dila do` makes a draft with a `[SANDBOX payment link, not real]`; Approve; it lands in Amit's chat marked delivered | "A reminder is only a draft until the owner approves it." |
+| 0:57 to 1:17 | Payment record (Khata) | `Priya ne 300 bheje` is queued; Approve; `Priya ka kitna baaki hai` | "A payment record moves no money. It marks the promise kept." |
+| 1:17 to 1:33 | Over-total refund (Inbox) | `Refused: refund of ₹5000 exceeds the order total of ₹600` | "Refused before anything is queued, in the shop's own currency." |
+| 1:33 to 1:50 | Duplicate key (Inbox) | `refund ord-34 100 dup-key-1` twice; the second says `Refused: duplicate of inb-N` | "The same key twice is refused. No double refund." |
+| 1:50 to 2:07 | Crash and resume (Trace) | Card: killed by SIGKILL, `in_flight`, `resumed`, `duplicate_blocked`, `sandbox bank charges: 1` | "The process is killed mid-payment. After the retry the bank holds exactly one charge." |
+| 2:07 to 2:21 | Eval scores (Evals) | `85/85` main, `16/17` held-out, the one failing case | "85 offline cases pass, and 16 of 17 unseen messages. One held-out case has a wrong expected number; we left it." |
+| 2:21 to 2:36 | Run log (Run log) | 14 PASS rows, `money moved: no` | "Fourteen checks, computed live. No real money moved. The brain is a rule-based stand-in." |
 
-Total: 2:45. To land nearer 2:15, drop the 0:55 to 1:15 crash row.
+Controls while recording: Pause and Resume (same button), Step (one beat), Stop, speed 0.5x, 1x, 2x. The Run log beat re-runs the demo in the background, so it can take a few seconds longer than its slot.
+
+## Extra moments you can do by hand (not in the autoplay)
+
+- **Quiet hours:** ask `Amit ko yaad dila do`, press **Set time** and enter 21:30, then Approve: the item shows `held`. Set the time to the next morning 09:05: the message is delivered to Amit.
+- **Switch shop:** pick another shop in the top bar; the owner phone becomes that shop's owner and sees only that shop's items.
+- **Why?** on any bot reply opens its local trace.
 
 ## Notes for the narrator
 
-- Keep the words short. Do not say "AI-powered".
-- Say "stand-in" or "rule-based" when you talk about the brain. Do not call it a model.
-- The step numbers and text above are what `pnpm demo` prints today. If the wording changes, quote what is on screen.
-- If a step fails on camera, stop and rerun. Do not edit the output.
+- Keep the words short. Do not say "AI-powered". Say "rule-based stand-in" for the brain; it is not a model.
+- Say "chat simulator", not a messaging brand. It is not connected to any messaging service.
+- If a beat fails on camera, stop and rerun from Reset. Do not edit the output. A reply that differs from what was expected shows an amber note in the playback bar.
+- The timings come from the script's own constants (typing 45 ms per character, 600 ms per reply wait, plus a hold per beat). They have not been measured against a recorded video.
 
-## Other commands you can show if asked
+## Terminal fallback
 
-- `pnpm test`: 199 tests, all pass.
-- `pnpm briefing`: the owner's morning briefing for each shop.
-- `node evals/run.mjs --json out.json`: writes the full per-case results.
+`pnpm demo` prints the same 14 checks as text (a RUN LOG at the end), `pnpm evals` prints the scores, `pnpm briefing` prints the briefings. The older terminal walk-through is in git history at the `v1-submission` tag.

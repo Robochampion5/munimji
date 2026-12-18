@@ -69,9 +69,13 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     if (twin) return app.inbox.add({ kind, status: "refused", summary: tag, payload: req, reason: `duplicate of ${twin.id} (same order and amount already waiting)` });
     return app.inbox.add({ kind, summary: tag, payload: req });
   };
+  // Trace only: report the guard's decision; the returned item passes through unchanged.
+  const queuePayment = app.requestPayment;
+  app.requestPayment = (kind, req, opts) => { const i = queuePayment(kind, req, opts); app.trace?.emit("guard", `request_${kind}`, { decision: i.status === "pending" ? "queued" : i.status, reason: i.reason }, { orderId: req.orderId, inboxId: i.id, customerId: app.order(req.orderId)?.customerId }); return i; };
 
   // An owner decides only their own shop's items; anything else reads as "not found". No shopId = trusted local caller (demo, evals).
-  const shopOfItem = (i) => { const p = i.payload ?? {}, o = app.order(p.orderId); return o?.shopId ?? app.customer(p.customerId)?.shopId; };
+  app.shopOfItem = (i) => { const p = i.payload ?? {}, o = app.order(p.orderId); return o?.shopId ?? app.customer(p.customerId)?.shopId; };
+  const shopOfItem = app.shopOfItem;
   const scoped = (id, shopId) => { const i = app.inbox.get(id); if (shopId && (!i || shopOfItem(i) !== shopId)) throw new Error(`No inbox item ${id}`); };
   app.approve = async (id, { shopId } = {}) => {
     scoped(id, shopId);
@@ -120,6 +124,8 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     if (twin) return refuse(`duplicate of ${twin.id} (same order and amount already waiting)`);
     return app.inbox.add({ kind: "payment_record", summary, payload });
   };
+  const queueReceipt = app.requestReceipt;
+  app.requestReceipt = (args) => { const i = queueReceipt(args); app.trace?.emit("guard", "request_payment_record", { decision: i.status === "pending" ? "queued" : i.status, reason: i.reason }, { orderId: args.orderId, inboxId: i.id, customerId: args.customerId }); return i; };
 
   // Send an approved follow-up now, or hold it until the shop's quiet hours end.
   const deliver = async (item) => {
@@ -128,6 +134,7 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     if (!sent.success) throw new Error(sent.error ?? "send failed");
     const p = app.promises.get(item.payload.promiseId);
     app.promises.update(p.id, { followups: (p.followups ?? 0) + 1 });
+    app.trace?.emit("guard", "deliver", { decision: "executed" }, { customerId: c.id, inboxId: item.id, promiseId: p.id, orderId: p.orderId });
     return app.inbox.finish(item.id, "executed", { sentTo: c.phone });
   };
   app.releaseHeld = async () => {
@@ -136,5 +143,10 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     return out;
   };
   app.deny = (id, { shopId } = {}) => { scoped(id, shopId); return app.inbox.decide(id, "denied"); };
+  // Trace only: approve and deny report the outcome; the returned item passes through unchanged.
+  const approveItem = app.approve, denyItem = app.deny;
+  const where = (i) => ({ orderId: i.payload?.orderId, inboxId: i.id, customerId: i.payload?.customerId });
+  app.approve = async (id, opts) => { const r = await approveItem(id, opts); app.trace?.emit("guard", "approve", { decision: r.status, reason: r.result?.error ?? r.result?.reason }, where(r)); return r; };
+  app.deny = (id, opts) => { const r = denyItem(id, opts); app.trace?.emit("guard", "deny", { decision: "denied" }, where(r)); return r; };
   return app;
 }

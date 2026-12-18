@@ -81,13 +81,28 @@ The Omega cookbooks used as references and their offline test results are in `SE
 From `shoppilot-app/`:
 
 ```sh
-pnpm test     # 204 tests, a few seconds, no keys
+pnpm test     # 278 tests, a few seconds, no keys
 pnpm demo     # 14-step offline demo (8 core steps, then a Hinglish day in the life), ends with a RUN LOG
 pnpm evals    # 85 offline eval cases (41 original + 44 v2) scored with Omega's evaluate(), then a separate 17-message held-out set
 pnpm briefing # the owner's morning briefing for every shop (add --shop shop-1)
 ```
 
 The demo runs in a throwaway temp dir. Its steps: pairing code, owner approval, promise made and confirmed, nightly follow-up drafted (nothing sent), owner approves and it goes out on the mock channel, over-total refund refused plus a valid refund paid in the sandbox plus a duplicate key refused, a charge killed mid-saga and recovered with one bank charge, and customer memory erased with a proof file. Steps 9 to 14 are a "day in the life" of an INR shop in Hinglish: morning briefing, a Hinglish promise ("main kal 500 bhej dunga"), proof of what the customer said, an owner-requested follow-up (approved, with a labelled sandbox payment link), a payment record approved so the promise becomes kept, and a refund over the order total refused.
+
+## Run the simulator (local UI)
+
+```sh
+cd shoppilot-app
+pnpm ui            # http://127.0.0.1:4173 (add ?present=1 for recording mode)
+```
+
+**This is a local chat simulator. It is not connected to WhatsApp or any network service.** The brain is rule-based, no model is used, and money is sandbox only (the page says so in a badge and an About panel). The server binds to `127.0.0.1` only, rejects any request with a wrong Host or a non-local Origin, sends no CORS headers, and uses only `node:http` (no new dependency, no build step, no CDN, no external fonts).
+
+- Left phone: the shop owner's chat. Middle phone: a seeded customer's chat (pick who). Right: the control room (Inbox with Approve and Reject, Khata, local Trace, Evals, Run log). Every bot reply has a "Why?" link that opens its local trace (matched rule, tools called, guard decisions with reasons, record ids). The trace is observation only and is not Future AGI tracing.
+- The page has no business logic. Every action calls the same code as the CLI and channel handlers (app, firewall, payments, inbox, khata, proof, briefing). Who is acting is decided on the server: each phone is bound to a paired number, and the shop selector switches which paired owner the owner phone is bound to. Another shop's items cannot be listed, approved or rejected (tests in `test/sim.api.test.mjs`).
+- Virtual clock: +1 hour, +1 day, or set a time in the shop's timezone. It never touches the system clock. Moving past 21:00 (shop time) makes an approved follow-up "held"; moving to the next morning sends it.
+- "Play demo" resets the data and plays the DEMO.md beats (typing, replies, tab highlights, pause, resume, step, 0.5x/1x/2x). About 2:37 at 1x.
+- Contract: `docs/UI_CONTRACT.md`. Limits: the Run log re-runs the whole demo in a temp folder (a few seconds); evals are read from the newest file in `evals/results/`, not re-run live; the Khata tab trusts payment records, not an order's status label.
 
 ## v2 features (Hinglish, khata, reconciliation, proof, briefing)
 
@@ -171,6 +186,6 @@ Other limits:
 
 ## Source map (`shoppilot-app/`)
 
-`src/`: `cli.mjs` (commands), `app.mjs` (wiring, request guard, approve/deny), `brain.mjs` + `parse.mjs` (offline rule-based brain and owner-command parser), `firewall.mjs` (tools and rules), `followup.mjs` (when to nudge, tone, quiet hours), `v2.mjs` (v2 tools), `lang/` (Hinglish and rupee parsing), `khata.mjs`, `reconcile.mjs`, `proof.mjs`, `selfservice.mjs`, `briefing.mjs`, `money.mjs`, `tz.mjs`, `people.mjs`, `inbox.mjs`, `promises.mjs`, `nightly.mjs`, `payments.mjs` (guard and saga), `memory.mjs`, `gateway.mjs` (pairing), `channel.mjs` (mock outbox), `whatsapp.mjs` (off by default), `web.mjs`, `demo.mjs`, `crash-child.mjs`. `evals/`: `cases.json`, `cases-v2.json`, `run.mjs`, `results/`. `test/`: payments, firewall, integration, execution guard, parser, follow-up and eval tests. `data/seed.json`: synthetic data.
+`src/`: `cli.mjs` (commands), `app.mjs` (wiring, request guard, approve/deny), `brain.mjs` + `parse.mjs` (offline rule-based brain and owner-command parser), `firewall.mjs` (tools and rules), `followup.mjs` (when to nudge, tone, quiet hours), `v2.mjs` (v2 tools), `lang/` (Hinglish and rupee parsing), `khata.mjs`, `reconcile.mjs`, `proof.mjs`, `selfservice.mjs`, `briefing.mjs`, `money.mjs`, `tz.mjs`, `people.mjs`, `inbox.mjs`, `promises.mjs`, `nightly.mjs`, `payments.mjs` (guard and saga), `memory.mjs`, `gateway.mjs` (pairing), `channel.mjs` (mock outbox), `whatsapp.mjs` (off by default), `web.mjs`, `demo.mjs`, `crash-child.mjs`, `trace.mjs` (local trace), `ui/` (simulator: `server.mjs`, `sim.mjs`, `demo-script.mjs`, `start.mjs`) and `public/ui/` (the page). `evals/`: `cases.json`, `cases-v2.json`, `run.mjs`, `results/`. `test/`: payments, firewall, integration, execution guard, parser, follow-up and eval tests. `data/seed.json`: synthetic data.
 
 Further docs: `DEMO.md` (video script), `SLIDES_OUTLINE.md`, `EVALS.md`, `STATUS.md`, `SETUP_LOG.md`.

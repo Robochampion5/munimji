@@ -154,6 +154,6 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "shoppilot-demo
   log("\n================ RUN LOG ================");
   for (const [name, ok, detail] of checks) log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(22)} ${detail}`);
   log(`${checks.filter((c) => c[1]).length}/${checks.length} steps ok. Real money moved: no (sandbox only).`);
-  out.checks = checks.map(([name, ok]) => ({ name, ok }));
+  out.checks = checks.map(([name, ok, detail]) => ({ name, ok, detail }));
   return out;
 }

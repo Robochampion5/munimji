@@ -9,7 +9,8 @@
     "test": "node --test test/*.test.mjs",
     "demo": "node src/cli.mjs demo",
     "briefing": "node src/cli.mjs briefing",
-    "evals": "node evals/run.mjs"
+    "evals": "node evals/run.mjs",
+    "ui": "node src/ui/start.mjs"
   },
   "dependencies": {
     "@omega/core": "link:../vendor/omega/packages/core",
