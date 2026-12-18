@@ -7,7 +7,7 @@ Runs fully offline. No model, no keys, no WhatsApp. Money moves only in the sand
 - [ ] Clean terminal, large font, dark background, window about 100 columns wide.
 - [ ] From the repo root (`shoppilot/`), run `./scripts/setup.sh` once beforehand.
 - [ ] Then `cd shoppilot-app`.
-- [ ] No keys or `.env` needed. Nothing to push; the demo only writes to a temp folder.
+- [ ] No keys or `.env` needed. The demo only writes to a temp folder.
 - [ ] Choose a capture method (below) and do one dry run.
 
 **Capture method.** Either:

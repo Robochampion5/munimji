@@ -1,5 +1,7 @@
 # ShopPilot
 
+Repo: https://github.com/Robochampion5/shoppilot
+
 **Track 1: Real business problems.** A WhatsApp assistant for small shop owners that tracks customer payment promises, drafts follow-ups, guards refunds and charges, and asks the owner before anything risky.
 
 ## The problem
@@ -59,7 +61,7 @@ Requirements: git, Node 22 or newer (tested on 25.9.0), pnpm 10.12.1 (`corepack 
 `vendor/` is gitignored, so Omega is not in this repo. `scripts/setup.sh` clones it, checks out the commit ShopPilot was tested with (`d8e4dbfb`), builds the three packages it links, and installs the app:
 
 ```sh
-git clone <this-repo> shoppilot && cd shoppilot
+git clone https://github.com/Robochampion5/shoppilot shoppilot && cd shoppilot
 ./scripts/setup.sh
 ```
 
@@ -94,8 +96,8 @@ node src/cli.mjs seed                              # 3 shops, 20 customers, 30 o
 node src/cli.mjs chat 15550000001 "refund ord-2 60 key-1"     # owner message; ends up queued or refused, never paid
 node src/cli.mjs chat 15550000001 "Please refund \$30 on ord-3"  # keyless: key is derived
 node src/cli.mjs inbox                             # pending items (add --status refused to see refusals)
-node src/cli.mjs approve inb-1                     # run a pending item (sandbox payment or mock send)
-node src/cli.mjs deny inb-2
+node src/cli.mjs approve inb-2                     # the queued $30 refund (inb-1 was refused); runs in the sandbox
+node src/cli.mjs deny inb-3                        # deny any other pending item
 node src/cli.mjs nightly --now 2026-12-21T02:00:00Z   # drafts follow-ups; at most once per day
 node src/cli.mjs erase cust-2                      # erase a customer, writes a proof file
 node src/cli.mjs serve                             # read-only pending-approvals page on 127.0.0.1:8787
@@ -107,7 +109,7 @@ Owner chat accepts `refund ord-N 20 key`, `Please refund $30 on ord-N`, `charge 
 
 41 cases (promise follow-ups, refund decisions, duplicate charges), each with its order record as source context. They run through Omega's eval mechanism (`createOmega(...).evaluate`, cookbook 55) with no model: tool-call judges plus a check of the queued inbox record. Cases were written before scoring and were never edited to fit the code; fixes changed rules.
 
-| | Before | After Phase 2 | After Phase 3 |
+| | Baseline | After fix 1 (request-time money guard) | After fix 2 (execution guard, follow-up rules, parser) |
 |---|---|---|---|
 | Pass rate | 20/41 (48.8%) | 26/41 (63.4%) | **38/41 (92.7%)** |
 | promise_followup | 9/13 | 9/13 | 13/13 |
@@ -134,7 +136,7 @@ Other limits:
 - When two pending requests compete for the same order total, the earlier-queued one wins and the later is refused at approval.
 - State is plain JSON files with no file locking: run one process at a time.
 - The inbox is ShopPilot's own JSON store, not Omega's PermissionController; promise confirmation is a state machine, not Omega's wait-node workflow; the nightly job is a plain function with once-per-night bookkeeping.
-- The WhatsApp adapter has never run against Meta. Future AGI tracing is not integrated.
+- The WhatsApp adapter has never run against Meta. Future AGI tracing and evals are not enabled, because platform keys are not available yet; the evals here run locally on Omega's eval runner.
 
 ## Source map (`shoppilot-app/`)
 

@@ -8,7 +8,7 @@ The cases were written and reviewed before any scoring, and were never changed t
 
 ## Before, after Phase 2, after Phase 3
 
-| | Before | After Phase 2 | After Phase 3 |
+| | Baseline | After fix 1 (Phase 2) | After fix 2 (Phase 3) |
 |---|---|---|---|
 | Pass rate | 20/41 (48.8%) | 26/41 (63.4%) | **38/41 (92.7%)** |
 | Mean score | 0.855 | 0.880 | 0.990 |

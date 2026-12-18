@@ -1,7 +1,7 @@
 # SETUP_LOG: Omega cookbook offline verification
 
 Date (UTC): 2026-12-17
-Omega root: `./vendor/omega` (git HEAD `d8e4dbfb8`)
+Omega root: `./vendor/omega` (git HEAD `d8e4dbfb847111f078f018ba21dc39003357c0eb`, the commit `scripts/setup.sh` pins)
 No API keys set. No environment variables were exported by this run.
 
 ## Results
@@ -43,6 +43,6 @@ None.
 | `./vendor/omega/.env` | Exists. Not read or printed. | Note: see below |
 
 Notes:
-- `./vendor/omega/.env` exists. This run did not read its values. Make sure it contains no real keys before this repo is shared or committed. The cookbooks ran without any keys set.
+- `./vendor/omega/.env` exists. This run did not read its values. `vendor/` is gitignored, so it is not part of this repo. The cookbooks ran without any keys set.
 - Nothing under `./vendor` was modified. The only file written here is this `SETUP_LOG.md`.
 - This is the Step 1 check only. No cookbook failures were found, so nothing has been fixed or worked around.
