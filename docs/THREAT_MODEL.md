@@ -69,6 +69,6 @@ Chat text -> gateway (pairing gate: role from phone) -> `think` -> `plan` (rules
 | F-15 | medium | After erasure, the owner's own turns keep the customer's name: trace `input` ("proof Rahul") and `reply` text are not purged, because `purgeCustomer` matches only customer id refs. | `src/trace.mjs` `purgeCustomer`, `src/ui/sim.mjs` `turn` | fixed (manager): `purgeCustomer` also matches the name and phone. Test passes | Also drop or mask traces whose text holds the erased name or phone, or store the owner's input redacted by name. |
 | F-16 | info | Self-service after erasure answers "Your balance is ₹1000." for the erased id. No name or phone is shown, and the contract says "nothing on file", so the behaviour and the contract differ. Orders and ledger rows are kept by design, and they still point at `cust-r`. | `src/selfservice.mjs`, `src/erase.mjs` | fixed (manager): the self-service and brain lookups treat an erased customer as not on file (`src/v2.mjs`) | Done. |
 
-## Limits that stay (documented in SECURITY_CONTRACT)
+## Limits that stay (documented in docs/design/SECURITY_CONTRACT.md)
 
 The CLI `--shop` flag is a claim, not authentication. No owner login. Anyone with shell access can read the state directory. The simulator token (once in place) protects against web pages, not local programs. Backups made before erasure are outside it.

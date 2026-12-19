@@ -1,5 +1,5 @@
 // Autoplay script for the chat simulator. Pure data and one pure function: no clock, no randomness, no app imports.
-// Step and Beat shapes are in docs/UI_CONTRACT.md. The messages are the Sharma Store world (src/demo.mjs, day in the life).
+// Step and Beat shapes are in docs/design/UI_CONTRACT.md. The messages are the Sharma Store world (src/demo.mjs, day in the life).
 export const SCRIPT_VERSION = 1;
 
 export const CONSTANTS = { typeMsPerChar: 45, replyWaitMs: 600 };

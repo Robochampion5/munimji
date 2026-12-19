@@ -44,5 +44,5 @@ None.
 
 Notes:
 - `./vendor/omega/.env` exists. This run did not read its values. `vendor/` is gitignored, so it is not part of this repo. The cookbooks ran without any keys set.
-- Nothing under `./vendor` was modified. The only file written here is this `SETUP_LOG.md`.
+- Nothing under `./vendor` was modified. The only file written here is this `docs/design/SETUP_LOG.md`.
 - This is the Step 1 check only. No cookbook failures were found, so nothing has been fixed or worked around.

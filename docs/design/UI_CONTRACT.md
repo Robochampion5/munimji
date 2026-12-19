@@ -8,7 +8,7 @@ The UI adds **no business logic**. Every action goes through `app`, `gateway`, `
 
 | Owner | Files (all under `shoppilot-app/`) |
 |---|---|
-| Manager | `../docs/UI_CONTRACT.md`, `src/ui/sim.mjs` (world, identity, clock, chat transcripts, glue), `src/ui/start.mjs`, `package.json` (`"ui"` script), `test/sim.*.test.mjs`, docs |
+| Manager | `../docs/design/UI_CONTRACT.md`, `src/ui/sim.mjs` (world, identity, clock, chat transcripts, glue), `src/ui/start.mjs`, `package.json` (`"ui"` script), `test/sim.*.test.mjs`, docs |
 | S1 | `src/ui/server.mjs`, `test/ui.*.test.mjs` |
 | S2 | `public/ui/index.html`, `public/ui/app.js`, `public/ui/styles.css`, `scripts/contrast.mjs` |
 | S4 | `test/security.*.test.mjs`, `../docs/THREAT_MODEL.md` (read-only on `src/`) |

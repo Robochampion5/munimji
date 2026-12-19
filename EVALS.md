@@ -16,7 +16,7 @@ The cases were written and reviewed before any scoring, and were never changed t
 | refund_decision | 8/19 (0.854) | 11/19 (0.880) | 16/19 (0.978) |
 | duplicate_charge | 3/9 (0.823) | 6/9 (0.878) | 9/9 (1.000) |
 
-Raw results: `shoppilot-app/evals/results/before.json`, `after.json` (Phase 2) and `phase3.json`. `cases.json` was not touched in Phase 3. Nothing that passed earlier fails now.
+Raw per-stage result files (`before`, `after`, `phase3`) are in git history; the latest run is `shoppilot-app/evals/results/phase7.json`. `cases.json` was not touched in Phase 3. Nothing that passed earlier fails now.
 
 ## The three worst failures (before the fix)
 
@@ -67,7 +67,7 @@ Passing and worth noting: all four no-action cases hold, including the customer 
 
 ## v2 cases (Phase 5)
 
-44 cases in `shoppilot-app/evals/cases-v2.json`, loaded by the same runner. They were drafted by a Haiku subagent from `docs/V2_CONTRACT.md` before any v2 code existed and committed alone (`Phase 5 eval cases (before implementation)`); they were not edited afterwards. Each runs in its own fresh world (ids and names can repeat), through the real firewall, plus runner checks on the inbox record, forbidden output text (no leak of another customer's data), and, for some cases, the state after the owner approves (`afterApprove`: promise status, order paid, receipt amount, held follow-up time).
+44 cases in `shoppilot-app/evals/cases-v2.json`, loaded by the same runner. They were drafted by a Haiku subagent from `docs/design/V2_CONTRACT.md` before any v2 code existed and committed alone (`Phase 5 eval cases (before implementation)`); they were not edited afterwards. Each runs in its own fresh world (ids and names can repeat), through the real firewall, plus runner checks on the inbox record, forbidden output text (no leak of another customer's data), and, for some cases, the state after the owner approves (`afterApprove`: promise status, order paid, receipt amount, held follow-up time).
 
 | Category | Before v2 code (score) | After (score) |
 |---|---|---|
