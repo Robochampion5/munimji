@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BEATS, CONSTANTS, SCRIPT_VERSION, totalMs } from "../src/ui/demo-script.mjs";
+import { BEATS, TOUR_BEATS, CONSTANTS, SCRIPT_VERSION, totalMs } from "../src/ui/demo-script.mjs";
 
 const TABS = ["inbox", "khata", "trace", "evals", "runlog"];
 const IDS = ["briefing", "promise", "followup", "payment", "refund-over", "duplicate", "crash", "evals", "runlog"];
@@ -91,4 +91,28 @@ test("totals at 1x, 1.5x, 0.5x and 2x", () => {
   assert.equal(totalMs(BEATS, 1.5), 71607);
   assert.equal(totalMs(BEATS, 0.5), 214820);
   assert.equal(totalMs(BEATS, 2), 53705);
+});
+
+test("full tour: shape, narration length, new steps and tab order", () => {
+  assert.equal(TOUR_BEATS.length, 17);
+  assert.equal(new Set(TOUR_BEATS.map((b) => b.id)).size, 17);
+  for (const b of TOUR_BEATS) {
+    assert.ok(b.narration.length > 0 && b.narration.length <= 140, `${b.id} narration`);
+    assert.ok(TABS.includes(b.tab) && Number.isInteger(b.holdMs) && b.steps.length > 0, b.id);
+    for (const s of b.steps) {
+      if (s.do === "say") assert.ok(["owner", "customer"].includes(s.actor) && s.text, b.id);
+      else if (s.do === "clock") assert.match(s.set, /^\d{4}-\d\d-\d\dT\d\d:\d\d$/, b.id);
+      else if (s.do === "mode") assert.equal(s.dev, true, b.id);
+      else assert.ok(["briefing", "customer", "approve", "tab"].includes(s.do), `${b.id} ${s.do}`);
+      if (s.expect !== undefined) assert.doesNotThrow(() => new RegExp(s.expect), `${b.id}: ${s.expect}`);
+    }
+  }
+  assert.deepEqual(TOUR_BEATS.slice(-5).map((b) => b.tab), ["inbox", "khata", "trace", "evals", "runlog"]);
+  assert.doesNotMatch(JSON.stringify(TOUR_BEATS), /whatsapp|AI-powered/i);
+});
+
+test("full tour is about 2:30 at 1x and each Developer tab is on screen for 3 s", () => {
+  assert.equal(totalMs(TOUR_BEATS, 1), 149930);
+  assert.equal(totalMs(TOUR_BEATS, 2), 74965);
+  for (const b of TOUR_BEATS.slice(-5)) assert.equal(totalMs([b]) - (b.steps.length - 1) * CONSTANTS.replyWaitMs, 3000, b.id);
 });

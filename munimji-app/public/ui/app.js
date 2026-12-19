@@ -980,6 +980,8 @@ async function runStep(step) {
       break;
     }
     case 'tab': setTab(step.tab); break;
+    case 'mode': setMode(Boolean(step.dev), true); break;
+    case 'clock': await clockAction({ set: step.set }); break;
     default: noteBeat(`Unknown step "${step.do}" skipped.`);
   }
   // Every step costs the reply wait (a say step waits after its reply).
@@ -996,15 +998,17 @@ function showBeat(beat, i, total) {
 }
 
 // stepOnce: start the demo and pause after the first beat.
-async function runDemo(stepOnce) {
+async function runDemo(stepOnce, tour = false) {
   Object.assign(run, { active: true, abort: false, paused: false, resume: null, stepMode: stepOnce });
   setPlayUi();
   showError('playError', '');
   try {
     script = await api('GET', '/api/script');
     await resetWorld(); // deterministic start
+    if (tour && ui.dev) setMode(false, true); // the tour starts in Normal mode
     // Normal mode has no Evals or Run log tab, so a beat that only opens a tab is skipped.
-    const beats = ui.dev ? script.beats : script.beats.filter((b) => b.steps.some((s) => s.do !== 'tab'));
+    // The full tour switches to Developer mode itself, so it never skips a beat.
+    const beats = tour ? script.tour : ui.dev ? script.beats : script.beats.filter((b) => b.steps.some((s) => s.do !== 'tab'));
     for (let i = 0; i < beats.length; i++) {
       await gate();
       showBeat(beats[i], i, beats.length);
@@ -1028,6 +1032,7 @@ async function runDemo(stepOnce) {
 function setPlayUi() {
   const on = run.active;
   $('playBtn').disabled = on;
+  $('tourBtn').disabled = on;
   $('resetBtn').disabled = on;
   $('pauseBtn').disabled = !on;
   $('pauseBtn').textContent = run.paused ? 'Resume' : 'Pause';
@@ -1084,6 +1089,7 @@ function wire() {
   $('traceClose').addEventListener('click', () => setPop('tracePopover', null, false));
   $('resetBtn').addEventListener('click', () => resetWorld().catch(() => {}));
   $('playBtn').addEventListener('click', () => runDemo(false));
+  $('tourBtn').addEventListener('click', () => runDemo(false, true));
   $('pauseBtn').addEventListener('click', togglePause);
   $('stepBtn').addEventListener('click', stepRun);
   $('stopBtn').addEventListener('click', stopRun);
@@ -1125,7 +1131,7 @@ function init() {
   setSpeed(1);
   setPlayUi();
   connectEvents();
-  refreshAll();
+  refreshAll().then(() => { if (params.get('tour') === '1') runDemo(false, true); });
 }
 
 init();

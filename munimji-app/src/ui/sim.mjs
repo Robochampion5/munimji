@@ -23,7 +23,7 @@ import { buildBriefing } from "../briefing.mjs";
 import { detectLang } from "../lang/index.mjs";
 import { resolveCustomer } from "../people.mjs";
 import { findProof } from "../proof.mjs";
-import { BEATS, CONSTANTS, totalMs } from "./demo-script.mjs";
+import { BEATS, TOUR_BEATS, CONSTANTS, totalMs } from "./demo-script.mjs";
 import { SimError } from "./errors.mjs";
 
 export const START = "2026-12-20T04:00:00Z"; // 09:30 in Asia/Kolkata
@@ -446,7 +446,7 @@ export function createSim({ rateLimit = { limit: 30, windowMs: 60000 } } = {}) {
         return { erased: true, customerId: c.id, recordsErased: r.recordsErased };
       });
     },
-    async script() { return { beats: BEATS, constants: CONSTANTS, totalMsAt1x: totalMs() }; },
+    async script() { return { beats: BEATS, tour: TOUR_BEATS, constants: CONSTANTS, totalMsAt1x: totalMs() }; },
     // For tests and the start script.
     _world: () => w
   };

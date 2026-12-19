@@ -27,7 +27,7 @@ If `pnpm` is not found (Node 25 ships without corepack), run `npm install -g pnp
 
 - **Normal mode** (default): owner chat, customer chat and a plain-language Activity log. The bot answers in short, natural sentences in the language you wrote in (Hinglish or English), with no internal ids; the owner approves or rejects right on the bot's message. Ids and reasons stay visible in the Activity log.
 - **Developer mode** (the toggle in the top bar, or `?dev=1`): everything else, including a "Raw replies" switch that shows the bot's original technical replies in the chat. Inbox, Khata, Trace, Evals and Run log tabs, "Why?" on each reply, clock, shop, speed and step controls, morning briefing, and a kill-the-process crash demo.
-- Add `?present=1` for recording (larger type).
+- Add `?present=1` for recording (larger type). **Full tour** (button next to Play demo, or `?present=1&tour=1`): about 2:30 at 1x (1:40 at 1.5x, 1:15 at 2x). It runs every feature in chat, including rupee parsing, proof, khata aging, reconciliation, quiet hours, a refund approved once and refused as a duplicate, then visits each Developer tab.
 
 Also from `munimji-app/`: `pnpm test` (469 tests), `pnpm demo` (14-step run log), `pnpm evals`, `pnpm security`.
 

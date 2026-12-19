@@ -29,6 +29,26 @@ The owner and customer see short friendly sentences with no internal ids; the te
 
 Controls while recording: Pause and Resume (the one button in the top bar). The top bar also has a 1x, 1.5x and 2x speed selector. Step, Stop and the 0.5x to 2x speed buttons are in Developer mode; both selectors set the same speed. The Run log beat shows the last computed result at once (the server computes it when it starts); the Re-run button recomputes it in a few seconds, and autoplay never presses it.
 
+## Full tour (about 2:30 at 1x, 1:40 at 1.5x, 1:15 at 2x)
+
+The **Full tour** button next to Play demo (or `http://127.0.0.1:4173/?present=1&tour=1`, which starts it on load) runs 17 beats and respects the speed selector. Play demo above is unchanged. It starts in Normal mode, resets the demo data, and covers what the 9-beat demo does not:
+
+| Time (1x) | Beat | What you see |
+|---|---|---|
+| 0:00 | Morning briefing | Hinglish briefing in the owner chat |
+| 0:09 | Hinglish and rupee parsing | Rahul types `parso tak 1k bhej dunga`, then `haan`: ₹1000 by 22 Dec |
+| 0:21 | Promise proof | `Rahul ne kya bola tha?` quotes his exact words |
+| 0:33 | Khata aging | `Amit ka kitna baaki hai?`: ₹400, oldest bill 19 days old |
+| 0:44 | Payment reconciliation | `Rahul ne 500 bheje` becomes a pending record; no money moves, and it stays pending |
+| 0:55 | Follow-up and quiet hours | `Amit ko yaad dila do`; the clock is set to 21:30; Approve: the item is held |
+| 1:08 | Delivered next morning | Clock to 09:05 the next day: the reminder lands in Amit's chat |
+| 1:18 | Follow-up ladder | A second `Amit ko yaad dila do` drafts a firmer reminder |
+| 1:28 | Customer self-service | Priya asks `mera kitna baaki hai?` and sees only her own balance |
+| 1:39 | Charge on a paid order | `ord-34 pe 500 charge kar do` is refused: already paid in full |
+| 1:51 | Valid refund approved | `ord-34 ka 200 wapas kar do`, Approve: executed once in the sandbox |
+| 2:03 | Duplicate refund refused | The same message again: refused as a duplicate |
+| 2:13 to 2:30 | Developer tabs | Switches to Developer mode and shows Inbox, Khata, Trace, Evals (85/85 main, 16/17 held-out) and Run log (14 of 14), 3 seconds each |
+
 ## Extra moments you can do by hand (not in the autoplay)
 
 - **Quiet hours:** ask `Amit ko yaad dila do`, press **Set time** and enter 21:30, then Approve: the item shows `held`. Set the time to the next morning 09:05: the message is delivered to Amit.

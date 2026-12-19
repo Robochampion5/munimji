@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { createSim } from "../src/ui/sim.mjs";
 import { createUiServer } from "../src/ui/server.mjs";
-import { BEATS } from "../src/ui/demo-script.mjs";
+import { BEATS, TOUR_BEATS } from "../src/ui/demo-script.mjs";
 
 let server, base, sim;
 before(async () => {
@@ -193,4 +193,28 @@ test("briefing reaches the owner chat; reject works; a rejected item cannot be a
   const id = (await get("/api/inbox")).body.items[0].id;
   assert.equal((await post(`/api/inbox/${id}/reject`)).body.item.status, "denied");
   assert.equal((await post(`/api/inbox/${id}/approve`)).status, 409);
+});
+
+test("the full tour replays against the real sim: expectations hold, quiet hours hold then release, the payment record stays pending, no charge", async () => {
+  await fresh();
+  for (const beat of TOUR_BEATS) {
+    for (const step of beat.steps) {
+      if (step.do === "say") {
+        const r = await post(`/api/chat/${step.actor}`, { text: step.text });
+        if (step.expect) assert.match(lastOut(r.body.messages) ?? "", new RegExp(step.expect), `${beat.id}: "${step.text}"`);
+      } else if (step.do === "customer") await post("/api/session/customer", { customerId: step.customerId });
+      else if (step.do === "clock") await post("/api/clock", { set: step.set });
+      else if (step.do === "briefing") await post("/api/briefing");
+      else if (step.do === "approve") {
+        const item = (await get("/api/inbox")).body.items.filter((i) => i.kind === step.kind && i.status === "pending").pop();
+        assert.ok(item, `${beat.id}: no pending ${step.kind}`);
+        const r = await post(`/api/inbox/${item.id}/approve`);
+        assert.equal(r.body.item.status, beat.id === "t-quiet" ? "held" : "executed", beat.id);
+      }
+    }
+  }
+  const items = (await get("/api/inbox?status=all")).body.items ?? [];
+  assert.ok(items.some((i) => i.kind === "payment_record" && i.status === "pending"), "the reconciliation stays pending");
+  const w = sim._world();
+  assert.equal(w.app.payments.ledger.all().filter((e) => e.kind === "charge").length, 0);
 });
