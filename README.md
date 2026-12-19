@@ -1,8 +1,10 @@
-# ShopPilot
+# Munimji
 
-**A WhatsApp-style assistant that keeps small shops paid, and asks the owner before anything risky.**
+**Munimji: your shop's WhatsApp accountant. Remembers every promise, never charges twice.**
 
-Repo: https://github.com/Robochampion5/shoppilot
+A WhatsApp-style assistant for small shops that asks the owner before anything risky. Built for WhatsApp, not yet deployed: it runs as a local chat simulator with sandbox money and JSON-file storage.
+
+Repo: https://github.com/Robochampion5/munimji
 Demo video: <link to be added>
 
 **At a glance:** Track 1 (Real business problems) · built on [Omega](https://github.com/future-agi/omega), Future AGI's open-source agent framework · runs offline with no keys, accounts or network · money moves only in a sandbox ledger · 469 tests.
@@ -14,9 +16,9 @@ Demo video: <link to be added>
 Needs git, Node 22 or newer (tested on 25.9.0) and pnpm 10.12.1.
 
 ```sh
-git clone https://github.com/Robochampion5/shoppilot shoppilot && cd shoppilot
+git clone https://github.com/Robochampion5/munimji munimji && cd munimji
 ./scripts/setup.sh                 # clones Omega at a pinned commit, builds it, installs the app (about 1 minute)
-cd shoppilot-app && pnpm ui        # open http://127.0.0.1:4173 and press "Play demo"
+cd munimji-app && pnpm ui        # open http://127.0.0.1:4173 and press "Play demo"
 ```
 
 **Expected result:** a Hinglish briefing, a promise with proof, an approved follow-up, a refused over-total refund and a refused duplicate, a crash that ends with exactly one sandbox bank charge. About 1:31 in Normal mode at 1x (1:01 at 1.5x, 0:46 at 2x; the speed buttons sit next to Pause).
@@ -27,19 +29,19 @@ If `pnpm` is not found (Node 25 ships without corepack), run `npm install -g pnp
 - **Developer mode** (the toggle in the top bar, or `?dev=1`): everything else, including a "Raw replies" switch that shows the bot's original technical replies in the chat. Inbox, Khata, Trace, Evals and Run log tabs, "Why?" on each reply, clock, shop, speed and step controls, morning briefing, and a kill-the-process crash demo.
 - Add `?present=1` for recording (larger type).
 
-Also from `shoppilot-app/`: `pnpm test` (469 tests), `pnpm demo` (14-step run log), `pnpm evals`, `pnpm security`.
+Also from `munimji-app/`: `pnpm test` (469 tests), `pnpm demo` (14-step run log), `pnpm evals`, `pnpm security`.
 
 ## The problem, and who it is for
 
 Asha runs a small shop. A customer says "bhaiya kal tak 500 bhej dunga" (I will send 500 tomorrow). Tomorrow passes and nobody remembers. Later, in a hurry, Asha types a refund of 5000 on a 600 order. And when her payment app times out she taps "charge" again, and the customer is billed twice. Small shops lose money to exactly these three things, and they run on chat.
 
-| What goes wrong | What ShopPilot does |
+| What goes wrong | What Munimji does |
 |---|---|
 | A promised payment is forgotten | Stores the promise with the customer's exact words as proof. Drafts a polite follow-up when it is overdue. The owner approves each draft. |
 | A refund typo | Checks the request against the order total and what is already collected, in the shop's own currency, before it is even queued. |
 | A retry charges twice | Every payment is a journaled saga with an idempotency key. The same key never reaches the bank twice, even after a crash. |
 
-An AI that acts on its own would make all three worse. ShopPilot only proposes. Money and messages move after the owner approves.
+An AI that acts on its own would make all three worse. Munimji only proposes. Money and messages move after the owner approves.
 
 The simulator uses **fictional data only** (invented shops, customers and amounts). Three scenarios you can replay with "Play demo":
 
@@ -152,7 +154,7 @@ The adapter has **never run against Meta**. It is off by default and was tested 
 
 ## Security
 
-Run `pnpm security` from `shoppilot-app/` for a one-table summary (security tests, secret scan, `pnpm audit`, dangerous-API grep, PII in logs, lockfile, pinned Omega). Threat model and findings: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+Run `pnpm security` from `munimji-app/` for a one-table summary (security tests, secret scan, `pnpm audit`, dangerous-API grep, PII in logs, lockfile, pinned Omega). Threat model and findings: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 In place: loopback-only server with a per-run token, Host and Origin checks and security headers; 2,000-character message limit and strict ids; fuzzed parsers; private atomic state files under a lock; phone numbers masked in logs and traces; erasure; pairing lockout; a pinned, frozen-lockfile install. Developer mode changes only what the page shows, not any server check.
 
@@ -174,10 +176,10 @@ Limits, stated plainly:
 
 | Path | What is there |
 |---|---|
-| `shoppilot-app/src/` | Brain, parser, firewall, payments, inbox, khata, proof, briefing, gateway, WhatsApp adapter |
-| `shoppilot-app/src/ui/`, `public/ui/` | The simulator server and page |
-| `shoppilot-app/evals/` | `cases.json`, `cases-v2.json`, `heldout.json`, runner, latest results |
-| `shoppilot-app/test/` | 469 tests |
+| `munimji-app/src/` | Brain, parser, firewall, payments, inbox, khata, proof, briefing, gateway, WhatsApp adapter |
+| `munimji-app/src/ui/`, `public/ui/` | The simulator server and page |
+| `munimji-app/evals/` | `cases.json`, `cases-v2.json`, `heldout.json`, runner, latest results |
+| `munimji-app/test/` | 469 tests |
 | `docs/` | Threat model, screenshots, and `design/` (contracts and build notes) |
 | `scripts/` | `setup.sh`, `security-check.sh`, `contrast.mjs` |
 

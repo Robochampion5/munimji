@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // WCAG contrast check for the simulator. Reads the colour tokens from
-// shoppilot-app/public/ui/styles.css and checks the pairs listed below.
+// munimji-app/public/ui/styles.css and checks the pairs listed below.
 // Text needs 4.5:1. UI parts (borders, focus rings) need 3:1. Exits 1 on any failure.
 import { readFileSync } from "node:fs";
 
-const css = readFileSync(new URL("../shoppilot-app/public/ui/styles.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("../munimji-app/public/ui/styles.css", import.meta.url), "utf8");
 const tokens = Object.fromEntries(
   [...css.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1], m[2]]),
 );

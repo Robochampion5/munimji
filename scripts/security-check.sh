@@ -2,7 +2,7 @@
 # One-table security summary: security tests, secret scan, dependency audit, dangerous-API grep, PII in logs, repo hygiene.
 # Offline except `pnpm audit` (a failed audit lookup is a WARN, not a FAIL). Run from anywhere: pnpm security
 cd "$(dirname "$0")/.."
-ROOT="$PWD"; APP="$ROOT/shoppilot-app"
+ROOT="$PWD"; APP="$ROOT/munimji-app"
 rows=(); fail=0
 add() { rows+=("$1|$2|$3"); [ "$2" = FAIL ] && fail=1; return 0; }
 
@@ -37,7 +37,7 @@ d=$(cd "$APP" && node src/cli.mjs demo 2>&1 | grep -cE '[0-9]{8,}')
 [ "$d" = 0 ] && add "PII in logs" PASS "demo output has no 8+ digit numbers" || add "PII in logs" FAIL "$d demo lines carry long numbers"
 
 # 6. supply chain
-[ -n "$(git ls-files shoppilot-app/pnpm-lock.yaml)" ] && add "lockfile" PASS "pnpm-lock.yaml committed" || add "lockfile" FAIL "lockfile not tracked"
+[ -n "$(git ls-files munimji-app/pnpm-lock.yaml)" ] && add "lockfile" PASS "pnpm-lock.yaml committed" || add "lockfile" FAIL "lockfile not tracked"
 grep -qE 'OMEGA_REF="[0-9a-f]{40}"' scripts/setup.sh && grep -q 'checkout --quiet "\$OMEGA_REF"' scripts/setup.sh && add "pinned Omega" PASS "setup.sh checks out a full commit hash" || add "pinned Omega" FAIL "Omega not pinned"
 grep -qE '(curl|wget)[^|]*\|[ ]*(ba)?sh' scripts/setup.sh && add "pipe to shell" FAIL "setup.sh pipes a download into a shell" || add "pipe to shell" PASS "none"
 grep -q -- '--frozen-lockfile' scripts/setup.sh && add "frozen installs" PASS "setup.sh installs with --frozen-lockfile" || add "frozen installs" FAIL "unfrozen install"

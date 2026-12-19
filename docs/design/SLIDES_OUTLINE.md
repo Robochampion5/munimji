@@ -1,11 +1,11 @@
-# ShopPilot slides outline (6 slides)
+# Munimji slides outline (6 slides)
 
 **1. The problem**
 - Small shops chase late payments by hand, over WhatsApp.
 - A wrong refund or a double charge costs real money.
 - Speaker note: "The owner is busy running the shop. The money is what gets lost."
 
-**2. What ShopPilot does**
+**2. What Munimji does**
 - Tracks customer payment promises and confirms them.
 - Drafts follow-ups overnight; nothing is sent until the owner approves.
 - Guards refunds and charges, and asks the owner about anything risky.

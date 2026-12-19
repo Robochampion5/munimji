@@ -1,10 +1,10 @@
-# ShopPilot demo script (about 1:47 at 1x)
+# Munimji demo script (about 1:47 at 1x)
 
 Everything runs offline in a local chat simulator: no model, no keys, no WhatsApp, no network. Money moves only in the sandbox ledger.
 
 ## Before you record
 
-- [ ] From the repo root run `./scripts/setup.sh` once, then `cd shoppilot-app && pnpm ui`.
+- [ ] From the repo root run `./scripts/setup.sh` once, then `cd munimji-app && pnpm ui`.
 - [ ] Open `http://127.0.0.1:4173/?present=1` (Normal mode, recording: larger type, hidden phone scrollbars) in a 1920x1080 window. Record in Normal mode: the owner chat, the customer chat and the Activity log are all you need.
 - [ ] Press **Reset** (speed is 1x by default), do one dry run of **Play demo**, then Reset again.
 - [ ] No keys or `.env` needed. The simulator writes only to a temp folder.

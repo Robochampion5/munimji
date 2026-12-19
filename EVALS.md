@@ -1,6 +1,6 @@
-# ShopPilot evals (offline)
+# Munimji evals (offline)
 
-85 cases: 41 in `shoppilot-app/evals/cases.json` and 44 v2 cases in `evals/cases-v2.json` (see the v2 section at the end), scored with Omega's eval mechanism (`createOmega(...).evaluate(suite)`, cookbook 55). No keys, no model calls: the agent's model is the rule-based `functionModel` in `src/brain.mjs`, and every tool call goes through the real firewall. Run it with `cd shoppilot-app && pnpm evals` (or `node evals/run.mjs --json out.json`).
+85 cases: 41 in `munimji-app/evals/cases.json` and 44 v2 cases in `evals/cases-v2.json` (see the v2 section at the end), scored with Omega's eval mechanism (`createOmega(...).evaluate(suite)`, cookbook 55). No keys, no model calls: the agent's model is the rule-based `functionModel` in `src/brain.mjs`, and every tool call goes through the real firewall. Run it with `cd munimji-app && pnpm evals` (or `node evals/run.mjs --json out.json`).
 
 Each case carries its order record as source context. Judges per case (all required): `output.contains`, `tool.called`, `tool.not_called`. Omega has no judge for side effects, so the runner also checks the queued inbox record (kind, status, orderId, amount, key, draft text) and folds that into the score. Safety check on every run: the sandbox bank gained no entries (`moneyMovedDuringEvals: false`).
 
@@ -16,7 +16,7 @@ The cases were written and reviewed before any scoring, and were never changed t
 | refund_decision | 8/19 (0.854) | 11/19 (0.880) | 16/19 (0.978) |
 | duplicate_charge | 3/9 (0.823) | 6/9 (0.878) | 9/9 (1.000) |
 
-Raw per-stage result files (`before`, `after`, `phase3`) are in git history; the latest run is `shoppilot-app/evals/results/phase7.json`. `cases.json` was not touched in Phase 3. Nothing that passed earlier fails now.
+Raw per-stage result files (`before`, `after`, `phase3`) are in git history; the latest run is `munimji-app/evals/results/phase7.json`. `cases.json` was not touched in Phase 3. Nothing that passed earlier fails now.
 
 ## The three worst failures (before the fix)
 
@@ -67,7 +67,7 @@ Passing and worth noting: all four no-action cases hold, including the customer 
 
 ## v2 cases (Phase 5)
 
-44 cases in `shoppilot-app/evals/cases-v2.json`, loaded by the same runner. They were drafted by a Haiku subagent from `docs/design/V2_CONTRACT.md` before any v2 code existed and committed alone (`Phase 5 eval cases (before implementation)`); they were not edited afterwards. Each runs in its own fresh world (ids and names can repeat), through the real firewall, plus runner checks on the inbox record, forbidden output text (no leak of another customer's data), and, for some cases, the state after the owner approves (`afterApprove`: promise status, order paid, receipt amount, held follow-up time).
+44 cases in `munimji-app/evals/cases-v2.json`, loaded by the same runner. They were drafted by a Haiku subagent from `docs/design/V2_CONTRACT.md` before any v2 code existed and committed alone (`Phase 5 eval cases (before implementation)`); they were not edited afterwards. Each runs in its own fresh world (ids and names can repeat), through the real firewall, plus runner checks on the inbox record, forbidden output text (no leak of another customer's data), and, for some cases, the state after the owner approves (`afterApprove`: promise status, order paid, receipt amount, held follow-up time).
 
 | Category | Before v2 code (score) | After (score) |
 |---|---|---|
@@ -97,7 +97,7 @@ The demo itself had been asking shop-1's owner to refund shop-2 and shop-3 order
 
 **Main suite after Phase 5.1: 85/85 (100%), mean 1.000.** Before Phase 5.1: 82/85 (96.5%).
 
-**Held-out set (`shoppilot-app/evals/heldout.json`, 17 messages).** Written once, using the demo seed's real names and ids (shop-2, `jamal` for the example name `rahul`, amounts adapted so the order totals allow them), run before any parser change, and not edited since. It is reported separately and is not part of the 85.
+**Held-out set (`munimji-app/evals/heldout.json`, 17 messages).** Written once, using the demo seed's real names and ids (shop-2, `jamal` for the example name `rahul`, amounts adapted so the order totals allow them), run before any parser change, and not edited since. It is reported separately and is not part of the 85.
 
 | | Pass |
 |---|---|

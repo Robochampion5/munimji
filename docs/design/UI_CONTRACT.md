@@ -1,4 +1,4 @@
-# ShopPilot Simulator: UI contract (Phase 7)
+# Munimji Simulator: UI contract (Phase 7)
 
 A **local chat simulator** for demos and recording. It is not connected to WhatsApp or any network service. Offline, rule-based brain, sandbox money only. Node `node:http` only: no new runtime dependency, no build step, no CDN, no external fonts.
 
@@ -6,7 +6,7 @@ The UI adds **no business logic**. Every action goes through `app`, `gateway`, `
 
 ## Layers and ownership
 
-| Owner | Files (all under `shoppilot-app/`) |
+| Owner | Files (all under `munimji-app/`) |
 |---|---|
 | Manager | `../docs/design/UI_CONTRACT.md`, `src/ui/sim.mjs` (world, identity, clock, chat transcripts, glue), `src/ui/start.mjs`, `package.json` (`"ui"` script), `test/sim.*.test.mjs`, docs |
 | S1 | `src/ui/server.mjs`, `test/ui.*.test.mjs` |
@@ -33,7 +33,7 @@ Request checks (every route, including static files and the event stream):
 1. `Host` must be exactly `127.0.0.1:<port>` or `localhost:<port>` (the port of the socket). Otherwise 403.
 2. If an `Origin` header is present it must be `http://127.0.0.1:<port>` or `http://localhost:<port>`. Otherwise 403. (curl sends none: allowed.)
 3. No CORS headers, ever. `OPTIONS` answers 405.
-4. **(7.2) Token.** Every POST needs header `x-shoppilot-token: <token>`, else 403 `{"error":"missing or wrong token"}`. The token is random per server run (`crypto.randomBytes(32)` hex), compared in constant time, and handed to the page only inside `GET /` as `<meta name="shoppilot-token" content="...">` (the server replaces the placeholder `__TOKEN__` in `index.html`). Never in a URL. GETs and the event stream need no token. `createUiServer(sim, { token })` accepts a fixed token for tests.
+4. **(7.2) Token.** Every POST needs header `x-munimji-token: <token>`, else 403 `{"error":"missing or wrong token"}`. The token is random per server run (`crypto.randomBytes(32)` hex), compared in constant time, and handed to the page only inside `GET /` as `<meta name="munimji-token" content="...">` (the server replaces the placeholder `__TOKEN__` in `index.html`). Never in a URL. GETs and the event stream need no token. `createUiServer(sim, { token })` accepts a fixed token for tests.
 4b. POST needs `content-type: application/json`, else 415. Unknown routes 404, wrong method 405.
 5. Every response carries `x-content-type-options: nosniff`, `cache-control: no-store`, `referrer-policy: no-referrer`, and static pages carry `content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. So the page may not use inline scripts, inline `<style>`, or `style="..."` attributes (setting `element.style.x = ...` from JS is fine).
 

@@ -1,6 +1,6 @@
-# ShopPilot threat model (S4, waves 1 and 2)
+# Munimji threat model (S4, waves 1 and 2)
 
-Scope: the local simulator (`shoppilot-app/src/ui/*`), the CLI, the WhatsApp channel handler, the gateway pairing, and the state directory. Read-only review of product code; findings are tested in `shoppilot-app/test/security.*.test.mjs`. A test for a known, unfixed finding uses `{ todo: "F-nn ..." }`.
+Scope: the local simulator (`munimji-app/src/ui/*`), the CLI, the WhatsApp channel handler, the gateway pairing, and the state directory. Read-only review of product code; findings are tested in `munimji-app/test/security.*.test.mjs`. A test for a known, unfixed finding uses `{ todo: "F-nn ..." }`.
 
 ## Assets
 
@@ -58,7 +58,7 @@ Chat text -> gateway (pairing gate: role from phone) -> `think` -> `plan` (rules
 | F-04 | medium | WhatsApp webhook reads the whole body with no size cap and no Content-Length check. A 5 MB POST gets a reset, no 413. | `src/whatsapp.mjs` | fixed (wave 2): 413 for a 5 MB POST. The older `security.channel` assertion still expects 401 or reset, so that file fails until it accepts 413 | None. |
 | F-05 | medium | `jsonFile` has no lock (read-modify-write races across processes), a fixed `${path}.tmp` name, and default modes (state files and dirs not 0600/0700). `security/atomicfile.mjs` exists but is not wired. | `src/store.mjs` | fixed (wave 2): atomic writes, cross-process lock, 0700/0600; tested in `security.storage` | None. |
 | F-06 | medium | Pairing claim has no attempt counter or lockout. Codes are 6 characters from 32 symbols, single-use and 15-minute TTL (store-level expiry is correct). Gate uses the real clock, not the app clock. | `@omega/gateway` pairing, `src/gateway.mjs` | fixed (wave 2, manager): failed-claim counter in `approvePairing`. Not re-tested in wave 2 | None. |
-| F-07 | medium | Simulator POST routes have no `x-shoppilot-token` check yet. | `src/ui/server.mjs` | fixed (wave 2): per-run token, constant-time compare, meta in `GET /` only; tested in `security.input` and `security.headers` | None. |
+| F-07 | medium | Simulator POST routes have no `x-munimji-token` check yet. | `src/ui/server.mjs` | fixed (wave 2): per-run token, constant-time compare, meta in `GET /` only; tested in `security.input` and `security.headers` | None. |
 | F-08 | low | `parseOwnerCommand` strips edge punctuation with a quadratic regex. A 20k-char token takes about 150 ms. The 2000-char contract cap keeps it under 10 ms. | `src/parse.mjs` | fixed (wave 2, manager): edge strip is linear. Not re-tested in wave 2 | None. |
 | F-09 | low | `parseAmount` turns a 400-digit number into `minor: Infinity`. Downstream guards refuse it (not a finite positive), but the parser should say so. | `src/lang/amount.mjs` | fixed (wave 2, manager): non-finite amounts refused. Not re-tested in wave 2 | None. |
 | F-10 | low | Simulator text limit is 500 characters (contract: 1 to 2000) and there are no control, bidi or lone-surrogate checks at the sim/server layer. `security/limits.mjs` has `validateText`, not wired. | `src/ui/server.mjs` `textOf` | fixed (wave 2): `validateText` wired, 2000 limit; tested in `security.input` | None. |

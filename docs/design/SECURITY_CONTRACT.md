@@ -1,8 +1,8 @@
-# ShopPilot security contract (Phase 7.2)
+# Munimji security contract (Phase 7.2)
 
 Scope: the local simulator, the CLI, the channel handler and the state files. No business or money rule changes. Anything that would touch the money guard is reported, not fixed.
 
-## Ownership (paths under `shoppilot-app/` unless noted)
+## Ownership (paths under `munimji-app/` unless noted)
 
 | Owner | Files |
 |---|---|

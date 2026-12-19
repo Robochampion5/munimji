@@ -1,7 +1,7 @@
-# ShopPilot v2 interface contract
+# Munimji v2 interface contract
 
 Offline and rule-based. No network, no model, no keys. Same input -> same output. Throw `Error` with a clear message on bad arguments; return `{ error }`/refusal strings for bad *user* input.
-Node ESM (`.mjs`), tests with `node:test`, files under `shoppilot-app/`.
+Node ESM (`.mjs`), tests with `node:test`, files under `munimji-app/`.
 
 ## Conventions
 - **Money**: modules take and return whole **minor units** (`*Minor`, integers). Legacy fields (`amountUsd`, `totalUsd`) keep their names and hold **major units** of the shop currency (INR 500 = `amountUsd: 500`). Convert only with `src/money.mjs` (`toMinor`, `toMajor`, `fmtMoney(minor, currency)`). Tool inputs are major units (number).
@@ -68,7 +68,7 @@ promiseAfterReceipt({ promise, order, payments }) -> "kept" | "partial"   // pay
 ```
 escalationLevel(followupsSoFar) -> "friendly" | "firm" | "final"          // 0,1,2 ; the cap MAX_FOLLOWUPS = 3 and every existing rule stay
 draftFollowupV2({ promise, customer, order, shop, level, lang, upiLink? }) -> string   // names order and amount via fmtMoney(toMinor(promise.amountUsd), shop.currency) (USD 60 => "$60"); level changes the tone; lang en|hi; if upiLink, adds it on its own line labelled "[SANDBOX payment link, not real]"
-sandboxUpiLink({ shop, orderId, amountMinor }) -> "upi://pay?pa=sandbox.shoppilot@invalid&am=<major>&cu=<cur>&tn=<orderId>"
+sandboxUpiLink({ shop, orderId, amountMinor }) -> "upi://pay?pa=sandbox.munimji@invalid&am=<major>&cu=<cur>&tn=<orderId>"
 quietHold(now, tz, { start = 21, end = 9 } = {}) -> { hold: boolean, releaseAt: Date | null }   // shop-local 21:00..09:00 holds; releaseAt = next 09:00 shop time
 ```
 ```
