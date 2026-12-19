@@ -1,7 +1,7 @@
-// A phone-like run: 8+ digits, optional leading +, single space/dash/dot between digits. No nested quantifiers, so linear time.
-const RUN_RE = /\+?\d(?:[ .-]?\d)*/g;
-// shortcut: an 8-digit date written as 2026-12-20 or 20-12-2026 is exempt, so a phone written that way is not masked.
-const DATE_RE = /^(\d{4}[-.]\d{2}[-.]\d{2}|\d{2}[-.]\d{2}[-.]\d{4})$/;
+// One pass, two alternatives. A date or date-time (2026-12-20, 2026-12-20 09:30, 2026-12-20T09:30:00Z, 20-12-2026) matches first
+// and is left alone; otherwise a phone-like run (optional +, single space/dash/dot between digits) is masked when it has 8+ digits.
+// No nested quantifiers, so linear time.
+const TOKEN_RE = /\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?|\d{2}[-.]\d{2}[-.]\d{4}|\+?\d(?:[ .-]?\d)*/g;
 const MAX_DEPTH = 20;
 
 export function maskPhone(value) {
@@ -10,9 +10,9 @@ export function maskPhone(value) {
 }
 
 export function maskPhones(text) {
-  return text.replace(RUN_RE, (run) => {
-    const digits = run.replace(/\D/g, "");
-    if (digits.length < 8 || DATE_RE.test(run)) return run;
+  return text.replace(TOKEN_RE, (tok) => {
+    const digits = tok.replace(/\D/g, "");
+    if (digits.length < 8 || /^\d{4}-\d{2}-\d{2}|^\d{2}[-.]\d{2}[-.]\d{4}$/.test(tok)) return tok;
     return maskPhone(digits);
   });
 }

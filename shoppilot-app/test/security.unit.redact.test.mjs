@@ -80,3 +80,22 @@ test("redactDeep survives a cycle through the depth cap", () => {
   assert.equal(out.s, "••••0101");
   assert.equal(out.self.self.s, "••••0101");
 });
+
+test("maskPhones leaves dates, times, amounts and ids alone", async () => {
+  const { maskPhones } = await import("../src/security/redact.mjs");
+  for (const t of ["2026-12-20", "2026-12-20 09:30", "2026-12-20T09:30:00Z", "2026-12-20T09:30:00.000+05:30", "20-12-2026", "ord-12 cust-5 ₹5000", "promised 2026-12-20 09:30, from Rahul"]) {
+    assert.equal(maskPhones(t), t);
+  }
+});
+
+test("maskPhones masks phone-shaped numbers to the last 4 digits", async () => {
+  const { maskPhones } = await import("../src/security/redact.mjs");
+  assert.equal(maskPhones("+91 98765 43210"), "••••3210");
+  assert.equal(maskPhones("919876543210"), "••••3210");
+  assert.equal(maskPhones("15550000901"), "••••0901");
+});
+
+test("maskPhones masks only the phone when a date is in the same message", async () => {
+  const { maskPhones } = await import("../src/security/redact.mjs");
+  assert.equal(maskPhones("on 2026-12-20 09:30 call 919876543210 about ord-12"), "on 2026-12-20 09:30 call ••••3210 about ord-12");
+});
