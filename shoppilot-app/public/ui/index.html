@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-mode="normal">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,7 +12,7 @@
 <header class="topbar">
   <div class="brand">ShopPilot</div>
 
-  <label class="field">
+  <label class="field dev-only">
     <span>Shop</span>
     <select id="shopSelect"></select>
   </label>
@@ -22,7 +22,7 @@
     <span id="quietTag" class="tag" hidden>quiet hours</span>
   </div>
 
-  <div class="clock-controls">
+  <div class="clock-controls dev-only">
     <button type="button" id="plus1h">+1 hour</button>
     <button type="button" id="plus1d">+1 day</button>
     <div class="anchor">
@@ -44,6 +44,7 @@
   <div class="top-actions">
     <button type="button" id="resetBtn"><span class="long">Reset demo data</span><span class="short">Reset</span></button>
     <button type="button" id="playBtn" class="primary">Play demo</button>
+    <button type="button" id="pauseBtn" disabled>Pause</button>
     <div class="anchor">
       <button type="button" id="aboutBtn" aria-label="About the simulator" aria-haspopup="dialog" aria-expanded="false" aria-controls="aboutPanel"><span class="about-label">About</span></button>
       <div id="aboutPanel" class="popover about" role="dialog" aria-label="About this simulator" hidden>
@@ -53,6 +54,7 @@
         <div class="row"><button type="button" id="aboutClose">Close</button></div>
       </div>
     </div>
+    <button type="button" id="devToggle" class="mode-toggle" aria-pressed="false">Developer mode</button>
     <span class="badge">SANDBOX: no real money, simulated chat</span>
     <span id="streamNote" class="stream-note" role="status" hidden>Reconnecting to the live feed...</span>
   </div>
@@ -110,7 +112,9 @@
     </div>
   </section>
 
-  <section class="control" aria-labelledby="controlTitle">
+  <section id="activityHost" class="control normal-only" aria-label="Activity"></section>
+
+  <section class="control dev-only" aria-labelledby="controlTitle">
     <header class="control-head">
       <h2 id="controlTitle">Control room</h2>
       <div class="row">
@@ -122,14 +126,26 @@
     <section id="crashCard" class="card" aria-label="Crash and resume result" hidden></section>
 
     <div class="tabs" role="tablist" aria-label="Control room sections">
-      <button type="button" role="tab" id="tab-inbox" data-tab="inbox" aria-controls="panel-inbox" aria-selected="true" tabindex="0">Inbox</button>
+      <button type="button" role="tab" id="tab-activity" data-tab="activity" aria-controls="panel-activity" aria-selected="true" tabindex="0">Activity log</button>
+      <button type="button" role="tab" id="tab-inbox" data-tab="inbox" aria-controls="panel-inbox" aria-selected="false" tabindex="-1">Inbox</button>
       <button type="button" role="tab" id="tab-khata" data-tab="khata" aria-controls="panel-khata" aria-selected="false" tabindex="-1">Khata</button>
       <button type="button" role="tab" id="tab-trace" data-tab="trace" aria-controls="panel-trace" aria-selected="false" tabindex="-1">Trace</button>
       <button type="button" role="tab" id="tab-evals" data-tab="evals" aria-controls="panel-evals" aria-selected="false" tabindex="-1">Evals</button>
       <button type="button" role="tab" id="tab-runlog" data-tab="runlog" aria-controls="panel-runlog" aria-selected="false" tabindex="-1">Run log</button>
     </div>
 
-    <div id="panel-inbox" class="tabpanel" role="tabpanel" aria-labelledby="tab-inbox">
+    <div id="panel-activity" class="tabpanel flush" role="tabpanel" aria-labelledby="tab-activity">
+      <div id="activityBody" class="activity">
+        <div class="activity-head">
+          <h2 id="activityTitle">Activity log</h2>
+          <span id="copyNote" class="muted" role="status"></span>
+          <button type="button" id="copyLogBtn">Copy log</button>
+        </div>
+        <ol id="activityLog" class="activity-log" aria-live="polite" aria-labelledby="activityTitle" tabindex="0"></ol>
+      </div>
+    </div>
+
+    <div id="panel-inbox" class="tabpanel" role="tabpanel" aria-labelledby="tab-inbox" hidden>
       <p id="inboxError" class="notice error" hidden role="alert"></p>
       <div id="inboxList" class="cards"></div>
       <details id="refusedBlock" class="refused" hidden>
@@ -176,8 +192,7 @@
     <p id="playError" class="notice error" hidden role="alert"></p>
     <progress id="beatProgress" max="100" value="0" aria-label="Demo progress"></progress>
   </div>
-  <div class="pb-controls">
-    <button type="button" id="pauseBtn" disabled>Pause</button>
+  <div class="pb-controls dev-only">
     <button type="button" id="stepBtn" disabled>Step</button>
     <button type="button" id="stopBtn" disabled>Stop</button>
     <div class="speed" role="group" aria-label="Playback speed">

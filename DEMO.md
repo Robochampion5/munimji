@@ -5,8 +5,8 @@ Everything runs offline in a local chat simulator: no model, no keys, no WhatsAp
 ## Before you record
 
 - [ ] From the repo root run `./scripts/setup.sh` once, then `cd shoppilot-app && pnpm ui`.
-- [ ] Open `http://127.0.0.1:4173/?present=1` (recording mode: larger type, hidden phone scrollbars) in a 1920x1080 window.
-- [ ] Press **Reset**, set speed **1x**, do one dry run of **Play demo**, then Reset again.
+- [ ] Open `http://127.0.0.1:4173/?present=1` (Normal mode, recording: larger type, hidden phone scrollbars) in a 1920x1080 window. Record in Normal mode: the owner chat, the customer chat and the Activity log are all you need.
+- [ ] Press **Reset** (speed is 1x by default), do one dry run of **Play demo**, then Reset again.
 - [ ] No keys or `.env` needed. The simulator writes only to a temp folder.
 
 ## Script (Play demo follows these beats; the times are at 1x)
@@ -23,7 +23,9 @@ Everything runs offline in a local chat simulator: no model, no keys, no WhatsAp
 | 2:09 to 2:28 | Eval scores (Evals) | `85/85` main, `16/17` held-out, the one failing case | "85 offline cases pass, and 16 of 17 unseen messages. One held-out case has a wrong expected number; we left it." |
 | 2:28 to 2:32 | Run log (Run log) | 14 PASS rows, `money moved: no`, "Last computed" time | "Fourteen checks, computed once and shown at once. No real money moved. The brain is a rule-based stand-in." |
 
-Controls while recording: Pause and Resume (same button), Step (one beat), Stop, speed 0.5x, 1x, 2x. The Run log beat shows the last computed result at once (the server computes it when it starts); the Re-run button recomputes it in a few seconds, and autoplay never presses it.
+In Normal mode (about 2:09) the "Tab shown" in brackets is not on screen: approve with the buttons on the owner's chat message, read Khata answers in the chat, and the crash result as money lines in the Activity log. The Eval scores and Run log beats only open Developer-mode tabs, so Play demo skips them; stop the recording after the crash beat, or say the last two lines over the Activity log. For the full 2:32 run with every tab, open `?dev=1&present=1`.
+
+Controls while recording: Pause and Resume (the one button in the top bar). Step, Stop and the speed buttons (0.5x, 1x, 2x) are Developer mode only. The Run log beat shows the last computed result at once (the server computes it when it starts); the Re-run button recomputes it in a few seconds, and autoplay never presses it.
 
 ## Extra moments you can do by hand (not in the autoplay)
 

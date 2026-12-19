@@ -5,7 +5,7 @@
 
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { followup: 'Follow-up', refund: 'Refund', charge: 'Charge', payment_record: 'Payment record' };
-const TABS = ['inbox', 'khata', 'trace', 'evals', 'runlog'];
+const TABS = ['activity', 'inbox', 'khata', 'trace', 'evals', 'runlog'];
 
 // Element builder. Props: class, text, attrs, on (event map), hidden, or any DOM property (value, type, disabled).
 function el(tag, props = {}, ...kids) {
@@ -68,7 +68,7 @@ function serial(job) {
 }
 
 const ui = {
-  state: null, tab: 'inbox', speed: 1, popTrigger: null,
+  state: null, tab: 'activity', dev: false, open: new Map(), decided: new Map(), logShop: null, speed: 1, popTrigger: null,
   typing: { owner: false, customer: false }, // three-dot indicator while a send is in flight
   rendered: { owner: [], customer: [] },     // keys of the bubbles already in each log
 };
@@ -104,6 +104,7 @@ function renderState(s) {
   $('customerClock').textContent = hhmm;
   $('clockText').textContent = `${s.clock.shopLocal}, ${s.clock.tz}`;
   $('quietTag').hidden = !s.clock.quietHours;
+  if (ui.logShop !== s.session.shopId) rebuildActivity();
 }
 
 function initials(name) {
@@ -226,6 +227,7 @@ function renderChat(slot, messages) {
   }
   if (ui.typing[slot]) log.append(typingRow());
   ui.rendered[slot] = keys;
+  syncApprovals();
   scrollToEnd(log);
 }
 
@@ -260,13 +262,16 @@ function bubble(slot, m) {
   if (slot === 'owner' && !mine && m.traceId) {
     meta.push(el('button', {
       type: 'button',
+      class: 'why',
       text: 'Why?',
       attrs: { 'aria-label': `Why this reply? Trace ${m.traceId}` },
       on: { click: (ev) => openTrace(m.traceId, ev.currentTarget) },
     }));
   }
+  const queued = slot === 'owner' && !mine && /^(?:Queued as|Drafted follow-up) (inb-\d+)/.exec(m.text);
   return el('div', { class: `bubble-row ${mine ? 'out-side' : 'in-side'}` },
     el('div', { class: 'bubble', text: m.text }),
+    queued ? el('div', { class: 'chat-actions', attrs: { 'data-inbox': queued[1] } }) : null,
     el('div', { class: 'bubble-meta' }, ...meta));
 }
 
@@ -390,8 +395,8 @@ function onSimEvent(ev) {
     case 'inbox': loadInbox(); if (ui.tab === 'khata') loadKhata(); break;
     case 'clock': loadState(); break;
     case 'session': refreshAll(); break;
-    case 'reset': $('crashCard').hidden = true; refreshAll(); break;
-    case 'trace': if (ui.tab === 'trace') loadTraces(); break;
+    case 'reset': $('crashCard').hidden = true; ui.decided.clear(); rebuildActivity(); refreshAll(); break;
+    case 'trace': addActivity(ev.traceId); if (ui.tab === 'trace') loadTraces(); break;
     default: break;
   }
 }
@@ -412,6 +417,8 @@ async function loadInbox() {
 }
 
 function renderInbox(items, refused) {
+  ui.open = new Map(items.map((i) => [i.id, i]));
+  syncApprovals();
   const list = $('inboxList');
   if (!items.length) {
     list.replaceChildren(el('p', { class: 'empty', text: 'Nothing waiting for your approval.' }));
@@ -462,15 +469,36 @@ function refusedCard(item) {
     el('p', { class: 'reason', text: item.reason || 'No reason recorded.' }));
 }
 
+// Owner chat: Approve and Reject sit on the bot message that queued the item, same endpoints as the Inbox tab.
+function syncApprovals() {
+  for (const box of document.querySelectorAll('.chat-actions')) {
+    const id = box.dataset.inbox, item = ui.open.get(id);
+    if (item && item.status === 'pending') {
+      box.replaceChildren(
+        el('button', { type: 'button', class: 'primary', text: 'Approve', attrs: { 'data-approve': id, 'aria-label': `Approve ${id}` },
+          on: { click: () => decide(id, 'approve').catch(() => {}) } }),
+        el('button', { type: 'button', text: 'Reject', attrs: { 'data-reject': id, 'aria-label': `Reject ${id}` },
+          on: { click: () => decide(id, 'reject').catch(() => {}) } }));
+    } else if (item && item.status === 'held') {
+      box.replaceChildren(el('span', { class: 'muted', text: `Approved. Held until ${item.sendAfter}` }));
+    } else {
+      const done = ui.decided.get(id);
+      box.replaceChildren(...(done ? [el('span', { class: 'muted', text: done })] : []));
+    }
+  }
+}
+
 function decide(id, action) {
   return serial(async () => {
     try {
       const res = await api('POST', `/api/inbox/${encodeURIComponent(id)}/${action}`, {});
+      ui.decided.set(id, action === 'approve' ? 'Approved' : 'Rejected');
       showError('inboxError', '');
       await refreshAll();
       return res;
     } catch (e) {
       showError('inboxError', `Could not ${action} ${id}: ${e.message}`);
+      showError('ownerError', `Could not ${action} ${id}: ${e.message}`);
       throw e;
     }
   });
@@ -719,6 +747,7 @@ function runCrash() {
 // ---------- Tabs ----------
 
 function setTab(name, focus = false) {
+  if (!ui.dev) return; // the tabs exist only in Developer mode
   ui.tab = name;
   for (const t of TABS) {
     const on = t === name;
@@ -743,6 +772,120 @@ async function refreshAll() {
   await Promise.all([loadState(), loadChat('owner'), loadChat('customer'), loadInbox()]);
   if (ui.tab === 'khata') loadKhata();
   if (ui.tab === 'trace') loadTraces();
+}
+
+// ---------- Modes ----------
+
+// Normal (default) or Developer. This only changes what the page shows; every request is checked by the server as before.
+// The mode lives in the page: the ?dev=1 parameter and ui.dev. Nothing is stored.
+function setMode(dev, push = true) {
+  ui.dev = dev;
+  document.documentElement.dataset.mode = dev ? 'dev' : 'normal';
+  $('devToggle').setAttribute('aria-pressed', String(dev));
+  // One Activity log node: beside the phones in Normal mode, first tab of the control room in Developer mode.
+  (dev ? $('panel-activity') : $('activityHost')).append($('activityBody'));
+  closePopovers();
+  if (dev) setTab(ui.tab);
+  if (push) {
+    const url = new URL(location.href);
+    if (dev) url.searchParams.set('dev', '1'); else url.searchParams.delete('dev');
+    history.replaceState(null, '', url);
+  }
+}
+
+// ---------- Activity log ----------
+
+const TAG_LABEL = { message: 'message', rule: 'rule', guard: 'guard', approval: 'approval', money: 'money', followup: 'follow-up' };
+const cut = (s, n = 160) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const words = (s) => String(s || '').replace(/[_:]/g, ' ');
+let activityChain = Promise.resolve();
+const shown = new Set();
+
+// Plain-language lines for one trace, built from its events. No new server data.
+function activityLines(t) {
+  const out = [], add = (tag, text, bad = false) => out.push({ tag, text, bad });
+  const events = t.events || [], reply = t.reply || '';
+  const guards = events.filter((e) => e.type === 'guard');
+  let executed = false;
+  if (t.slot === 'owner') add('message', `Owner asked: ${cut(t.input || '')}`);
+  else if (t.slot === 'customer') add('message', `${t.actor || 'Customer'} said: ${cut(t.input || '')}`);
+  else if (t.slot === 'approval') {
+    const [act, id] = String(t.input).split(' ');
+    add('approval', `Owner ${act === 'approve' ? 'approved' : 'rejected'} ${id}.`);
+  } else if (t.actor === 'Clock') add('followup', 'The clock moved: held follow-ups that were due have been sent.');
+  else if (/briefing$/.test(t.actor || '')) add('followup', 'Morning briefing sent to the owner.');
+  else add('message', cut(`${t.actor || 'System'}: ${t.input || ''}`));
+  for (const e of events) {
+    const d = e.detail || {}, r = e.refs || {};
+    if (e.type === 'intent') add('rule', `Rule matched: ${words(d.planned || e.label)}.`);
+    else if (e.type === 'note') add('money', `${e.label}: ${d.status ?? ''}`);
+    else if (e.type === 'tool' && e.label === 'followup_customer') {
+      const id = /inb-\d+/.exec(reply);
+      if (id) add('approval', `Follow-up drafted as ${id[0]}, waiting for approval.`);
+    } else if (e.type === 'tool' && e.label === 'record_promise') add('followup', `Promise ${r.promiseId || ''} recorded, waiting for the customer to confirm.`);
+    else if (e.type === 'tool' && e.label === 'confirm_promise') add('followup', `Promise ${r.promiseId || ''} confirmed by the customer.`);
+    else if (e.type === 'guard') {
+      if (d.decision === 'queued') add('guard', `Guard passed: ${words(e.label)} queued as ${r.inboxId}, waiting for approval.`);
+      else if (d.decision === 'executed') {
+        if (executed) continue; // one line per approval, even when two guards report it
+        executed = true;
+        // An approval that delivered a message is a follow-up; one that did not (refund, payment record) is a money item.
+        if (!reply && r.orderId) add('money', `${r.inboxId} went through for ${r.orderId}. Sandbox only: no real money moved.`);
+        else add('followup', `${r.inboxId} was sent to the customer.`);
+      } else add('guard', `Guard ${d.decision === 'refused' ? 'refused' : d.decision}: ${d.reason || words(e.label)}.`, d.decision !== 'executed' && d.decision !== 'queued');
+    }
+  }
+  if (reply && !guards.some((g) => ['queued', 'refused'].includes(g.detail && g.detail.decision)) && !/^Drafted follow-up/.test(reply)) {
+    add('message', `${t.slot === 'approval' ? 'Delivered' : 'Bot replied'}: ${cut(reply.replace(/\s+/g, ' '))}`);
+  }
+  return out;
+}
+
+function activityItem(t, line) {
+  const tz = shopTz();
+  const time = t.at ? new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t.at)) : '--:--';
+  return el('li', { class: 'act' },
+    el('time', { text: time, attrs: { datetime: t.at || '' } }),
+    el('span', { class: `atag t-${line.tag}${line.bad ? ' bad' : ''}`, text: TAG_LABEL[line.tag] }),
+    el('span', { class: 'atext', text: line.text }));
+}
+
+function addActivity(id) {
+  if (id) activityChain = activityChain.then(() => showTrace(id)).catch(() => {}); // another shop's or a gone trace: nothing to show
+}
+
+async function showTrace(id) {
+  if (shown.has(id)) return;
+  const t = await api('GET', `/api/trace/${encodeURIComponent(id)}`);
+  shown.add(id);
+  const log = $('activityLog');
+  log.querySelector('.empty')?.remove();
+  log.append(...activityLines(t).map((l) => activityItem(t, l)));
+  log.scrollTop = log.scrollHeight;
+}
+
+// A new world or another shop: start the log again from the traces the server still holds.
+function rebuildActivity() {
+  ui.logShop = ui.state ? ui.state.session.shopId : null;
+  activityChain = activityChain.then(async () => {
+    shown.clear();
+    $('activityLog').replaceChildren(el('li', { class: 'empty', text: 'Nothing yet. Send a message or play the demo.' }));
+    try {
+      const { traces } = await api('GET', '/api/trace');
+      for (const t of traces.slice(0, 40).reverse()) await showTrace(t.id);
+    } catch { /* the live feed adds lines as they happen */ }
+  });
+}
+
+async function copyLog() {
+  const text = [...$('activityLog').querySelectorAll('.act')].map((li) => `${li.querySelector('time').textContent} [${li.querySelector('.atag').textContent}] ${li.querySelector('.atext').textContent}`).join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    $('copyNote').textContent = 'Copied.';
+  } catch {
+    $('copyNote').textContent = 'Copy is not available here.';
+  }
+  setTimeout(() => { $('copyNote').textContent = ''; }, 2500);
 }
 
 // ---------- Autoplay ----------
@@ -816,8 +959,9 @@ async function runStep(step) {
       const pending = items.filter((i) => i.kind === step.kind && i.status === 'pending').sort(newestFirst);
       if (!pending.length) { noteBeat(`No pending ${step.kind} to approve.`); break; }
       const id = pending[0].id;
-      const btn = [...document.querySelectorAll('[data-approve]')].find((b) => b.dataset.approve === id);
-      if (btn) { btn.classList.add('pulse'); await wait(700); btn.classList.remove('pulse'); }
+      const btn = [...document.querySelectorAll('[data-approve]')].find((b) => b.dataset.approve === id && b.offsetParent !== null);
+      if (btn) {
+        btn.scrollIntoView({ block: 'nearest' }); btn.classList.add('pulse'); await wait(700); btn.classList.remove('pulse'); }
       await decide(id, 'approve');
       break;
     }
@@ -845,7 +989,8 @@ async function runDemo(stepOnce) {
   try {
     script = await api('GET', '/api/script');
     await resetWorld(); // deterministic start
-    const beats = script.beats;
+    // Normal mode has no Evals or Run log tab, so a beat that only opens a tab is skipped.
+    const beats = ui.dev ? script.beats : script.beats.filter((b) => b.steps.some((s) => s.do !== 'tab'));
     for (let i = 0; i < beats.length; i++) {
       await gate();
       showBeat(beats[i], i, beats.length);
@@ -936,6 +1081,8 @@ function wire() {
   $('briefingBtn').addEventListener('click', () => runBriefing().catch(() => {}));
   $('crashBtn').addEventListener('click', () => runCrash().catch(() => {}));
   $('runAgainBtn').addEventListener('click', rerunRunlog);
+  $('copyLogBtn').addEventListener('click', copyLog);
+  $('devToggle').addEventListener('click', () => setMode(!ui.dev));
   // Tabs: click, Left/Right arrows, Home, End.
   TABS.forEach((t, i) => {
     const tab = $(`tab-${t}`);
@@ -955,9 +1102,9 @@ function wire() {
 }
 
 function init() {
-  if (new URLSearchParams(location.search).get('present') === '1') {
-    document.documentElement.classList.add('present');
-  }
+  const params = new URLSearchParams(location.search);
+  if (params.get('present') === '1') document.documentElement.classList.add('present');
+  setMode(params.get('dev') === '1', false);
   $('tokenBanner').hidden = TOKEN_OK;
   wire();
   setSpeed(1);

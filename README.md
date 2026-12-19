@@ -41,20 +41,28 @@ The simulator uses **fictional data only** (invented shops, customers and amount
 ```sh
 git clone https://github.com/Robochampion5/shoppilot shoppilot && cd shoppilot
 ./scripts/setup.sh                 # clones Omega at the pinned commit, builds it, installs the app
-cd shoppilot-app && pnpm ui        # http://127.0.0.1:4173  (add ?present=1 for recording mode)
+cd shoppilot-app && pnpm ui        # http://127.0.0.1:4173  (add ?present=1 for recording mode, ?dev=1 for Developer mode)
 ```
 
 Needs git, Node 22 or newer (tested on 25.9.0) and pnpm 10.12.1. Corepack is missing on Node 25, so if `pnpm` is not found, run `npm install -g pnpm@10.12.1` first.
 
-![Owner and customer chats with the inbox](docs/screenshots/chats-and-inbox.png)
+![Normal mode: owner and customer chats, Approve and Reject on the queued message, and the Activity log](docs/screenshots/chats-and-inbox.png)
 
 | Inbox | Local trace ("Why?") |
 |---|---|
-| ![The approval inbox](docs/screenshots/inbox.png) | ![A local trace for one reply](docs/screenshots/trace.png) |
+| ![The approval inbox (Developer mode)](docs/screenshots/inbox.png) | ![A local trace for one reply (Developer mode)](docs/screenshots/trace.png) |
 
-This is a local chat simulator. It is not connected to WhatsApp or any network service. The brain is rule-based (no model), the server binds to `127.0.0.1` only, and it uses `node:http` with no extra dependency. Left phone: the owner. Middle phone: a customer. Right: the control room (Inbox, Khata, Trace, Evals, Run log). Every reply has a "Why?" link that opens its local trace. The virtual clock moves time forward without touching the system clock. "Play demo" replays the DEMO.md beats in about 2:32. For recording, add `?present=1`:
+This is a local chat simulator. It is not connected to WhatsApp or any network service. The brain is rule-based (no model), the server binds to `127.0.0.1` only, and it uses `node:http` with no extra dependency. The virtual clock moves time forward without touching the system clock. The page has two modes.
 
-![Present mode: larger type for recording](docs/screenshots/present-mode.png)
+**Normal mode (the default).** A clean screen: the owner chat and the customer chat side by side, and a read-only **Activity log** on the right. When the bot queues something ("Queued as inb-2"), **Approve** and **Reject** appear right on that message in the owner chat, and they call the same endpoints as the Inbox. The Activity log lists, in time order with the virtual clock time and a small tag (message, rule, guard, approval, money, follow-up), what happened in plain words, for example "Owner asked: refund ord-34 20 k1", "Guard passed: request refund queued as inb-1, waiting for approval" and "Guard refused: refund of ₹5000 exceeds the order total of ₹600". Lines are built from the existing local traces, phone numbers stay masked, and **Copy log** copies them as text. "Play demo" and "Pause" work here; the two beats that only open the Evals and Run log tabs are skipped. The About panel is a link in the top bar.
+
+**Developer mode** (the "Developer mode" button, or add `?dev=1`). Everything from before: the control room tabs (Activity log, Inbox, Khata, Trace, Evals, Run log), the "Why?" link on each reply, the +1 hour, +1 day and Set time clock controls, the shop selector, Step, Stop and speed, Run morning briefing, and Simulate crash and resume. The mode only changes what the page shows. The per-run token, the Host and Origin checks and shop scoping are enforced by the server exactly as before, and the mode is kept only in the page (no local storage).
+
+For recording, add `?present=1` (larger type, cleaner bar; works in both modes):
+
+![Present mode, Normal: larger type for recording](docs/screenshots/present-mode.png)
+
+![Developer mode: control room tabs, Why? links, clock and shop controls](docs/screenshots/developer-mode.png)
 
 Command line, from `shoppilot-app/`: `pnpm test` (458 tests), `pnpm demo` (14 steps), `pnpm evals`, `pnpm security`, `pnpm briefing`.
 

@@ -135,6 +135,7 @@ input, select {
   grid-template-columns: minmax(300px, 1fr) minmax(300px, 1fr) minmax(400px, 1.3fr);
   gap: 1rem; padding: 1rem 1.5rem; min-height: 0;
 }
+#activityHost { min-width: 0; }
 .phone { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .pane-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
@@ -336,6 +337,39 @@ html.present { font-size: 18px; }
   .typing span { opacity: 0.6; }
   .pulse { box-shadow: 0 0 0 3px var(--accent); }
 }
+
+/* Modes: Normal is the default. Developer mode shows everything. */
+html[data-mode="normal"] .dev-only, html[data-mode="dev"] .normal-only { display: none !important; }
+html[data-mode="normal"] .why { display: none; }
+html[data-mode="dev"] .chat-actions { display: none; }
+.mode-toggle { font-weight: 600; }
+#aboutBtn { border-color: transparent; background: transparent; color: var(--accent); text-decoration: underline; padding: 0.35rem 0.4rem; }
+.chat-actions { display: flex; gap: 0.4rem; margin-top: 0.3rem; align-items: center; }
+.chat-actions:empty { display: none; }
+.chat-actions button { padding: 0.2rem 0.7rem; font-size: 0.85rem; }
+
+/* Activity log: read-only, plain language, newest at the bottom */
+.activity { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.activity-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--line); }
+.activity-head h2 { font-size: 1.2rem; margin-right: auto; }
+html[data-mode="dev"] .activity-head h2 { display: none; }
+html[data-mode="dev"] .activity-head { justify-content: flex-end; }
+.activity-log { list-style: none; margin: 0; padding: 0.5rem 1rem 1rem; flex: 1; min-height: 0; overflow-y: auto; }
+.activity-log .empty { padding: 0.75rem 0; }
+.act { display: grid; grid-template-columns: 3rem 5.6rem 1fr; gap: 0.5rem; align-items: baseline; padding: 0.4rem 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.act time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.85rem; }
+.atext { overflow-wrap: anywhere; }
+.atag { justify-self: start; font-size: 0.75rem; font-weight: 700; border: 1px solid currentColor; border-radius: 999px; padding: 0 0.5rem; background: var(--panel); white-space: nowrap; }
+.t-message { color: var(--ink); }
+.t-rule { color: var(--accent); }
+.t-guard { color: var(--ok); }
+.t-guard.bad { color: var(--bad); background: var(--bad-bg); }
+.t-approval { color: var(--amber); background: var(--amber-bg); }
+.t-money { color: var(--ok); }
+.t-followup { color: var(--muted); }
+#panel-activity { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+#panel-activity[hidden] { display: none; }
+.present .mode-toggle { display: none; }
 
 /* The hidden attribute must win over the display rules above. */
 [hidden] { display: none !important; }
