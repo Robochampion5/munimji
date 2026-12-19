@@ -87,8 +87,8 @@ test("run log beat holds briefly: the result is cached, nothing is computed", ()
 });
 
 test("totals at 1x, 1.5x, 0.5x and 2x", () => {
-  assert.equal(totalMs(BEATS, 1), 106990);
-  assert.equal(totalMs(BEATS, 1.5), 71327);
-  assert.equal(totalMs(BEATS, 0.5), 213980);
-  assert.equal(totalMs(BEATS, 2), 53495);
+  assert.equal(totalMs(BEATS, 1), 107410);
+  assert.equal(totalMs(BEATS, 1.5), 71607);
+  assert.equal(totalMs(BEATS, 0.5), 214820);
+  assert.equal(totalMs(BEATS, 2), 53705);
 });

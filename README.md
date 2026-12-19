@@ -5,7 +5,7 @@
 Repo: https://github.com/Robochampion5/shoppilot
 Demo video: <link to be added>
 
-**At a glance:** Track 1 (Real business problems) · built on [Omega](https://github.com/future-agi/omega), Future AGI's open-source agent framework · runs offline with no keys, accounts or network · money moves only in a sandbox ledger · 458 tests.
+**At a glance:** Track 1 (Real business problems) · built on [Omega](https://github.com/future-agi/omega), Future AGI's open-source agent framework · runs offline with no keys, accounts or network · money moves only in a sandbox ledger · 469 tests.
 
 ![Normal mode: owner and customer chats side by side, Approve and Reject on the queued message, and the Activity log](docs/screenshots/chats-and-inbox.png)
 
@@ -19,19 +19,19 @@ git clone https://github.com/Robochampion5/shoppilot shoppilot && cd shoppilot
 cd shoppilot-app && pnpm ui        # open http://127.0.0.1:4173 and press "Play demo"
 ```
 
-**Expected result:** a Hinglish briefing, a promise with proof, an approved follow-up, a refused over-total refund and a refused duplicate, a crash that ends with exactly one sandbox bank charge. About 1:31 in Normal mode at 1x (1:01 at 1.5x, 0:45 at 2x; the speed buttons sit next to Pause).
+**Expected result:** a Hinglish briefing, a promise with proof, an approved follow-up, a refused over-total refund and a refused duplicate, a crash that ends with exactly one sandbox bank charge. About 1:31 in Normal mode at 1x (1:01 at 1.5x, 0:46 at 2x; the speed buttons sit next to Pause).
 
 If `pnpm` is not found (Node 25 ships without corepack), run `npm install -g pnpm@10.12.1` first.
 
-- **Normal mode** (default): owner chat, customer chat and a plain-language Activity log. The owner approves or rejects right on the bot's message.
-- **Developer mode** (the toggle in the top bar, or `?dev=1`): everything else. Inbox, Khata, Trace, Evals and Run log tabs, "Why?" on each reply, clock, shop, speed and step controls, morning briefing, and a kill-the-process crash demo.
+- **Normal mode** (default): owner chat, customer chat and a plain-language Activity log. The bot answers in short, natural sentences in the language you wrote in (Hinglish or English), with no internal ids; the owner approves or rejects right on the bot's message. Ids and reasons stay visible in the Activity log.
+- **Developer mode** (the toggle in the top bar, or `?dev=1`): everything else, including a "Raw replies" switch that shows the bot's original technical replies in the chat. Inbox, Khata, Trace, Evals and Run log tabs, "Why?" on each reply, clock, shop, speed and step controls, morning briefing, and a kill-the-process crash demo.
 - Add `?present=1` for recording (larger type).
 
-Also from `shoppilot-app/`: `pnpm test` (458 tests), `pnpm demo` (14-step run log), `pnpm evals`, `pnpm security`.
+Also from `shoppilot-app/`: `pnpm test` (469 tests), `pnpm demo` (14-step run log), `pnpm evals`, `pnpm security`.
 
 ## The problem, and who it is for
 
-Asha runs a small shop. A customer says "main kal 500 bhej dunga" (I will send 500 tomorrow). Tomorrow passes and nobody remembers. Later, in a hurry, Asha types a refund of 5000 on a 600 order. And when her payment app times out she taps "charge" again, and the customer is billed twice. Small shops lose money to exactly these three things, and they run on chat.
+Asha runs a small shop. A customer says "bhaiya kal tak 500 bhej dunga" (I will send 500 tomorrow). Tomorrow passes and nobody remembers. Later, in a hurry, Asha types a refund of 5000 on a 600 order. And when her payment app times out she taps "charge" again, and the customer is billed twice. Small shops lose money to exactly these three things, and they run on chat.
 
 | What goes wrong | What ShopPilot does |
 |---|---|
@@ -43,8 +43,8 @@ An AI that acts on its own would make all three worse. ShopPilot only proposes. 
 
 The simulator uses **fictional data only** (invented shops, customers and amounts). Three scenarios you can replay with "Play demo":
 
-1. **A customer promises to pay and goes quiet.** Rahul types "main kal 500 bhej dunga", then "haan". The amount and date are worked out in code. The owner types "proof Rahul" and gets his exact words back. *(Beat: Promise in Hinglish)*
-2. **The owner types a refund in a hurry.** "refund ord-34 5000" on a ₹600 order is refused at once, in rupees. *(Beat: Over-total refund)*
+1. **A customer promises to pay and goes quiet.** Rahul types "bhaiya kal tak 500 bhej dunga", then "haan". The amount and date are worked out in code. The owner asks "Rahul ne kya bola tha?" and gets his exact words back. *(Beat: Promise in Hinglish)*
+2. **The owner types a refund in a hurry.** "ord-34 ka 5000 wapas kar do" on a ₹600 order is refused at once, in rupees: "₹5000, Rahul ke order total ₹600 se zyada hai". *(Beat: Over-total refund)*
 3. **"Priya ka kitna baaki hai?"** The owner gets the balance with ageing. A customer can ask only about their own balance. *(Beats: Payment record, Khata)*
 
 | Customer promise and proof | Hinglish owner chat | Refused refund, in rupees |
@@ -78,10 +78,10 @@ All data is fictional.
 | Promises | Captures "I will pay X by date" in English or Hinglish, asks the customer to confirm, stores their exact words. |
 | Follow-ups | A nightly job drafts a reminder per overdue promise. Tone adapts, quiet hours (21:00 to 09:00 shop time) hold messages, nothing is sent until the owner approves. |
 | Refund and charge guards | Checked at request time and again at approval, then queued. Sandbox only. |
-| Hinglish and rupees | "main kal 500 bhej dunga", "Priya ne 300 bheje", ₹ amounts, each shop's currency and timezone. |
+| Hinglish and rupees | "bhaiya kal tak 500 bhej dunga", "Priya ne 300 bheje", ₹ amounts, each shop's currency and timezone. |
 | Khata | Open balances per customer with 0-7, 8-30 and 30+ day ageing, built from payment records. |
 | Reconciliation | An owner-recorded payment is queued, approved, and marks the promise kept. It moves no money. |
-| Proof | "proof Rahul" quotes what the customer actually said and when. |
+| Proof | "Rahul ne kya bola tha?" (or `proof Rahul`) quotes what the customer actually said and when. |
 | Morning briefing | Due today, overdue and top debtors, in the owner's language. Built, not sent. |
 | Customer self-service | A customer sees only their own balance. Asking about someone else is refused with no numbers. |
 | Erasure | `erase <customer> --shop <id>` removes messages, memory, traces and identity, and writes a proof file. Anonymised totals stay. |
@@ -177,7 +177,7 @@ Limits, stated plainly:
 | `shoppilot-app/src/` | Brain, parser, firewall, payments, inbox, khata, proof, briefing, gateway, WhatsApp adapter |
 | `shoppilot-app/src/ui/`, `public/ui/` | The simulator server and page |
 | `shoppilot-app/evals/` | `cases.json`, `cases-v2.json`, `heldout.json`, runner, latest results |
-| `shoppilot-app/test/` | 458 tests |
+| `shoppilot-app/test/` | 469 tests |
 | `docs/` | Threat model, screenshots, and `design/` (contracts and build notes) |
 | `scripts/` | `setup.sh`, `security-check.sh`, `contrast.mjs` |
 

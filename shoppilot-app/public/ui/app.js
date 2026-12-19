@@ -68,7 +68,7 @@ function serial(job) {
 }
 
 const ui = {
-  state: null, tab: 'activity', dev: false, open: new Map(), decided: new Map(), logShop: null, speed: 1, popTrigger: null,
+  state: null, tab: 'activity', dev: false, raw: true, open: new Map(), decided: new Map(), logShop: null, speed: 1, popTrigger: null,
   typing: { owner: false, customer: false }, // three-dot indicator while a send is in flight
   rendered: { owner: [], customer: [] },     // keys of the bubbles already in each log
 };
@@ -204,6 +204,8 @@ function shopTz() {
 const dayKey = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: shopTz(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 const dayLabel = (iso) => new Intl.DateTimeFormat('en-GB', { timeZone: shopTz(), weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso));
 const bubbleKey = (m) => [m.id, m.at, m.dir, m.text].join('|');
+// Normal mode shows the friendly sentence when the server made one; Developer mode shows the raw reply while "Raw replies" is on.
+const shownText = (m) => (m.friendly && !(ui.dev && ui.raw) ? m.friendly : m.text);
 
 // Appends only the new bubbles when the chat grew, so screen readers hear each message once.
 function renderChat(slot, messages) {
@@ -270,7 +272,7 @@ function bubble(slot, m) {
   }
   const queued = slot === 'owner' && !mine && /^(?:Queued as|Drafted follow-up) (inb-\d+)/.exec(m.text);
   return el('div', { class: `bubble-row ${mine ? 'out-side' : 'in-side'}` },
-    el('div', { class: 'bubble', text: m.text }),
+    el('div', { class: 'bubble', text: shownText(m) }),
     queued ? el('div', { class: 'chat-actions', attrs: { 'data-inbox': queued[1] } }) : null,
     el('div', { class: 'bubble-meta' }, ...meta));
 }
@@ -470,6 +472,12 @@ function refusedCard(item) {
 }
 
 // Owner chat: Approve and Reject sit on the bot message that queued the item, same endpoints as the Inbox tab.
+function heldAt(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'later';
+  return `on ${new Intl.DateTimeFormat('en-GB', { timeZone: shopTz(), weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d)}`;
+}
+
 function syncApprovals() {
   for (const box of document.querySelectorAll('.chat-actions')) {
     const id = box.dataset.inbox, item = ui.open.get(id);
@@ -480,7 +488,7 @@ function syncApprovals() {
         el('button', { type: 'button', text: 'Reject', attrs: { 'data-reject': id, 'aria-label': `Reject ${id}` },
           on: { click: () => decide(id, 'reject').catch(() => {}) } }));
     } else if (item && item.status === 'held') {
-      box.replaceChildren(el('span', { class: 'muted', text: `Approved. Held until ${item.sendAfter}` }));
+      box.replaceChildren(el('span', { class: 'muted', text: ui.dev ? `Approved. Held until ${item.sendAfter}` : `Approved. It is held for quiet hours and will go out ${heldAt(item.sendAfter)}.` }));
     } else {
       const done = ui.decided.get(id);
       box.replaceChildren(...(done ? [el('span', { class: 'muted', text: done })] : []));
@@ -780,6 +788,7 @@ async function refreshAll() {
 // The mode lives in the page: the ?dev=1 parameter and ui.dev. Nothing is stored.
 function setMode(dev, push = true) {
   ui.dev = dev;
+  if (ui.state) redrawChats();
   document.documentElement.dataset.mode = dev ? 'dev' : 'normal';
   $('devToggle').setAttribute('aria-pressed', String(dev));
   // One Activity log node: beside the phones in Normal mode, first tab of the control room in Developer mode.
@@ -791,6 +800,11 @@ function setMode(dev, push = true) {
     if (dev) url.searchParams.set('dev', '1'); else url.searchParams.delete('dev');
     history.replaceState(null, '', url);
   }
+}
+
+// Bubbles are drawn again when the mode or the Raw replies switch changes what they say.
+function redrawChats() {
+  for (const slot of ['owner', 'customer']) { $(`${slot}Log`).replaceChildren(); ui.rendered[slot] = []; loadChat(slot); }
 }
 
 // ---------- Activity log ----------
@@ -1083,6 +1097,7 @@ function wire() {
   $('runAgainBtn').addEventListener('click', rerunRunlog);
   $('copyLogBtn').addEventListener('click', copyLog);
   $('devToggle').addEventListener('click', () => setMode(!ui.dev));
+  $('rawToggle').addEventListener('change', (e) => { ui.raw = e.target.checked; redrawChats(); });
   // Tabs: click, Left/Right arrows, Home, End.
   TABS.forEach((t, i) => {
     const tab = $(`tab-${t}`);

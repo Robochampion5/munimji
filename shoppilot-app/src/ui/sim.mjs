@@ -19,6 +19,10 @@ import { maskPhones, redactDeep } from "../security/redact.mjs";
 import { createTraceStore } from "../trace.mjs";
 import { localParts, zonedToUtc } from "../tz.mjs";
 import { briefingFor } from "../v2.mjs";
+import { buildBriefing } from "../briefing.mjs";
+import { detectLang } from "../lang/index.mjs";
+import { resolveCustomer } from "../people.mjs";
+import { findProof } from "../proof.mjs";
 import { BEATS, CONSTANTS, totalMs } from "./demo-script.mjs";
 import { SimError } from "./errors.mjs";
 
@@ -46,6 +50,151 @@ function loadWorld(app) {
 
 const hhmm = (d, tz) => { const p = localParts(d, tz); return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`; };
 const nice = (d, tz) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d).replace(",", "").replace(/(\d{4}) /, "$1, ");
+
+// ---------- Friendly chat replies (presentation only) ----------
+// A short, natural sentence per outcome, in the language of the message it answers. Built from the structured outcome
+// (inbox items created by the turn, tool calls, guard decisions) and the stored records, never from ids. Unmapped outcomes
+// return undefined and the page shows the raw reply. The raw text is never changed.
+const dayOf = (v, tz) => (v ? new Intl.DateTimeFormat("en-GB", { timeZone: /^\d{4}-\d{2}-\d{2}$/.test(v) ? "UTC" : tz, day: "numeric", month: "short" }).format(new Date(v)) : "");
+const first = (n) => (n ? String(n).split(/\s+/)[0] : n);
+const num = (s) => { try { return JSON.parse(s); } catch { return undefined; } };
+
+export function friendlyReply({ app, trace: t, created = [], raw = "" }) {
+  const events = t.events ?? [], ev = (type) => events.find((e) => e.type === type);
+  const shop = app.shop(t.shopId);
+  if (!shop) return undefined;
+  const cur = shop.currency, tz = shop.timezone;
+  const briefing = t.slot === "system" && /briefing$/.test(t.actor ?? "");
+  const hi = briefing ? shop.ownerLang === "hinglish" : detectLang(t.input ?? "") === "hi";
+  const L = (en, h) => (hi ? h : en);
+  const money = (major) => fmtMoney(toMinor(major), cur);
+  const minor = (m) => fmtMoney(m, cur);
+  const intent = ev("intent"), tool = ev("tool"), planned = intent?.detail?.planned, label = intent?.label ?? "";
+  const shopId = shop.id, customers = app.data().customers.filter((c) => c.shopId === shopId);
+  const nameOf = (id) => first(app.customer(id)?.name);
+  const item = created.at(-1);
+
+  if (briefing) {
+    const d = app.data(), inShop = (r) => r.shopId === shopId;
+    const b = buildBriefing({ shop, customers: d.customers.filter(inShop), orders: d.orders.filter(inShop), promises: app.promises.all().filter(inShop), payments: app.paymentsView(), pendingApprovals: app.inbox.list("pending").length, now: app.now(), lang: hi ? "hi" : "en" });
+    const names = (l) => l.map((i) => `${first(i.name)} ${minor(i.amountMinor)}`).join(", ");
+    const sumOf = (l) => minor(l.reduce((x, i) => x + i.amountMinor, 0));
+    const parts = [
+      b.dueToday.length ? L(`Due today: ${names(b.dueToday)}.`, `Aaj aane hain: ${names(b.dueToday)}.`) : L("Nothing is due today.", "Aaj kuch due nahi hai."),
+      b.overdue.length ? L(`Overdue: ${names(b.overdue)}${b.overdue.length > 1 ? ` (${sumOf(b.overdue)} in all)` : ""}.`, `Overdue: ${names(b.overdue)}${b.overdue.length > 1 ? ` (kul ${sumOf(b.overdue)})` : ""}.`) : L("Nothing is overdue.", "Kuch overdue nahi hai."),
+      b.pendingApprovals ? L(`${b.pendingApprovals} item${b.pendingApprovals > 1 ? "s are" : " is"} waiting for your approval.`, `${b.pendingApprovals} cheezein aapki manzoori ka intezaar kar rahi hain.`) : L("Nothing is waiting for approval.", "Manzoori ke liye kuch pending nahi hai."),
+      L(`Expected this week: ${minor(b.expectedWeekMinor)}.`, `Is hafte ${minor(b.expectedWeekMinor)} aane ki ummeed hai.`)
+    ];
+    return `${L("Good morning!", "Namaste!")} ${parts.join(" ")}`;
+  }
+
+  // The turn queued something: a refund, charge, payment record or follow-up.
+  if (item && ["refund", "charge", "payment_record", "followup"].includes(item.kind)) {
+    const v = (() => { const p = item.payload ?? {}; const orderId = p.orderId ?? app.promises.get(p.promiseId)?.orderId; return { p, order: app.order(orderId) }; })();
+    const who = nameOf(item.payload?.customerId) ?? nameOf(v.order?.customerId) ?? L("the customer", "customer");
+    const m = item.payload?.amountMinor ?? (item.payload?.amountUsd != null ? toMinor(item.payload.amountUsd) : undefined);
+    const amt = m == null ? "" : minor(m);
+    const kind = item.kind;
+    if (kind === "followup") {
+      const pr = app.promises.get(item.payload.promiseId);
+      return L(`I've drafted a reminder for ${who} about ${pr ? money(pr.amountUsd) : "the payment"}${pr ? `, due ${dayOf(pr.promisedBy, tz)}` : ""}. It goes out only after you approve it.`,
+        `${who} ke liye ${pr ? `${money(pr.amountUsd)} ka ` : ""}reminder likh diya hai${pr ? ` (${dayOf(pr.promisedBy, tz)} tak)` : ""}. Aap approve karenge tabhi jaayega.`);
+    }
+    const what = kind === "payment_record" ? "payment" : kind;
+    if (item.status === "pending") {
+      if (kind === "payment_record") return L(`Got it, ${who} paid ${amt}. I've saved it for your approval, and no money moves.`, `Samajh gaya, ${who} ne ${amt} diye. Aapki manzoori ke liye rakh liya hai, paisa kahin nahi jaata.`);
+      return L(`Okay, I've lined up a ${amt} ${what} for ${who}. It's waiting for your approval.`, `Theek hai, ${who} ke liye ${amt} ka ${what} taiyaar hai. Aapki manzoori ka intezaar hai.`);
+    }
+    if (item.status === "refused") {
+      const r = String(item.reason ?? "");
+      const total = v.order ? money(v.order.totalUsd) : "";
+      if (/duplicate|already (used|completed)/i.test(r)) return L(`I already have that ${what} request, so I didn't add it again.`, `Yeh ${what} request pehle se hai, isliye dobara nahi joda.`);
+      if (/not found|no such/i.test(r)) return L("I couldn't find that order, so I didn't queue anything.", "Mujhe woh order nahi mila, isliye kuch queue nahi kiya.");
+      if (/not been paid/i.test(r)) return L(`${who}'s order hasn't been paid yet, so there's nothing to refund.`, `${who} ka order abhi paid nahi hai, isliye refund karne ko kuch nahi hai.`);
+      if (/already paid in full/i.test(r)) return L(`${who}'s order is already paid in full, so there's nothing to charge.`, `${who} ka order poora paid hai, isliye charge karne ko kuch nahi hai.`);
+      if (/exceeds the order total/i.test(r) && !/already/i.test(r) && total) return L(`I didn't queue that: ${amt} is more than ${who}'s order total of ${total}.`, `Maine yeh queue nahi kiya: ${amt}, ${who} ke order total ${total} se zyada hai.`);
+      if (/already/i.test(r) && /exceeds/i.test(r)) return kind === "refund"
+        ? L(`I didn't queue that: refunding ${amt} would go beyond what ${who} has actually paid.`, `Maine yeh queue nahi kiya: ${amt} wapas karna ${who} ke diye hue paise se zyada ho jaayega.`)
+        : L(`I didn't queue that: charging ${amt} would go beyond what is still open on ${who}'s order.`, `Maine yeh queue nahi kiya: ${amt} charge karna ${who} ke order ke baaki hisse se zyada ho jaayega.`);
+    }
+    return undefined;
+  }
+
+  const out = num(tool?.detail?.outcome), args = tool?.detail?.args ?? {};
+  const refCustomer = (ref) => (ref ? resolveCustomer(customers, shopId, ref) : { none: true });
+  // Name lookups that did not resolve: unknown name, or two customers with that name.
+  const resolveOrSay = (ref) => {
+    const r = refCustomer(ref);
+    if (r.customer) return { c: r.customer };
+    if (r.ambiguous) return { say: L(`Which one do you mean: ${r.ambiguous.map((c) => c.name).join(" or ")}? I haven't done anything yet.`, `Aap kaun sa keh rahe hain: ${r.ambiguous.map((c) => c.name).join(" ya ")}? Abhi maine kuch nahi kiya.`) };
+    return { say: L(`I couldn't find a customer called ${ref}.`, `Mujhe ${ref} naam ka koi customer nahi mila.`) };
+  };
+  const opts = (tzx = tz) => ({ orders: app.data().orders.filter((o) => o.shopId === shopId), payments: app.paymentsView(), now: app.now(), tz: tzx });
+  const oldest = (k) => Math.max(...k.orders.map((o) => o.ageDays));
+  const age = (d) => L(d === 0 ? "from today" : `${d} day${d === 1 ? "" : "s"} old`, d === 0 ? "aaj ka hai" : `${d} din purana hai`);
+
+  if (planned === "ask") {
+    const q = raw.replace(/^Clarify: /, "").replace(/ No action taken\.$/, "").replace(/ Please include its id, like ord-\d+\./, " Please include the order number.");
+    return L(q, `Ek baat clear kar dijiye: ${q}`);
+  }
+  if (planned === "say") {
+    if (/injection/.test(label)) return L("I can't act on that, so I did nothing.", "Main isspe kuch nahi kar sakta, isliye kuch nahi kiya.");
+    if (t.slot === "customer" && /payment_received/.test(label)) return L("Payments are recorded by the shop owner, so please ask them.", "Payment shop owner record karte hain, unse poochhiye.");
+    if (t.slot === "customer") return L("I can only share your own balance, not anyone else's.", "Main sirf aapka apna hisaab bata sakta hoon, kisi aur ka nahi.");
+    return undefined;
+  }
+  if (planned === "none") return t.slot === "owner"
+    ? L("I didn't quite get that. Try something like \"Priya ne 300 bheje\", \"Priya ka kitna baaki hai?\" or \"Amit ko yaad dila do\".", "Yeh mujhe samajh nahi aaya. Aise likhiye: \"Priya ne 300 bheje\", \"Priya ka kitna baaki hai?\" ya \"Amit ko yaad dila do\".")
+    : L("I can note a payment promise, like \"I will pay 500 tomorrow\".", "Main payment ka vaada note kar sakta hoon, jaise \"kal 500 bhej dunga\".");
+
+  switch (tool?.label) {
+    case "khata_balance": {
+      const r = resolveOrSay(args.customer);
+      if (r.say) return r.say;
+      const k = customerKhata(r.c.id, opts());
+      const nm = first(r.c.name);
+      return k.openMinor <= 0 ? L(`${nm} has nothing pending.`, `${nm} ka kuch baaki nahi hai.`)
+        : L(`${nm} owes ${minor(k.openMinor)}. The oldest bill is ${age(oldest(k))}.`, `${nm} ka ${minor(k.openMinor)} baaki hai. Sabse purana bill ${age(oldest(k))}.`);
+    }
+    case "my_balance": {
+      const c = t.customerId && app.customer(t.customerId);
+      if (!c || c.erased) return undefined;
+      const k = customerKhata(c.id, opts());
+      return k.openMinor <= 0 ? L("You have nothing pending. Thank you!", "Aapka kuch baaki nahi hai. Shukriya!")
+        : L(`You owe ${minor(k.openMinor)} in total. Your oldest bill is ${age(oldest(k))}.`, `Aapka kul ${minor(k.openMinor)} baaki hai. Sabse purana bill ${age(oldest(k))}.`);
+    }
+    case "show_proof": {
+      const r = resolveOrSay(args.customer);
+      if (r.say) return r.say;
+      const f = findProof({ promises: app.promises.all().filter((p) => p.shopId === shopId), customer: r.c });
+      const nm = first(r.c.name);
+      if (f.none) return L(`I have no promise on record for ${nm}.`, `${nm} ka koi vaada record mein nahi hai.`);
+      const p = f.promise, q = p.source?.text;
+      if (!q) return undefined;
+      const said = dayOf(p.source.at ?? p.madeAt, tz);
+      return L(`${nm} said on ${said}: “${q}”. That's ${money(p.amountUsd)}, due ${dayOf(p.promisedBy, tz)}.`, `${nm} ne ${said} ko kaha tha: “${q}”. Rakam ${money(p.amountUsd)}, ${dayOf(p.promisedBy, tz)} tak.`);
+    }
+    case "record_promise": case "owner_record_promise": case "confirm_promise": {
+      const pr = app.promises.get(events.map((e) => e.refs?.promiseId).find(Boolean));
+      if (!pr) return undefined;
+      const when = dayOf(pr.promisedBy, tz), amt = money(pr.amountUsd);
+      // "haan" alone carries no language: a confirmation answers in the language of the promise it confirms.
+      if (tool.label === "confirm_promise") return detectLang(pr.source?.text ?? "") === "hi" ? `Shukriya, aapka ${when} tak ${amt} ka vaada confirm ho gaya.` : `Thanks, your promise of ${amt} by ${when} is confirmed.`;
+      if (tool.label === "owner_record_promise") return L(`Noted: ${nameOf(pr.customerId)} will pay ${amt} by ${when}.`, `Note kar liya: ${nameOf(pr.customerId)} ${when} tak ${amt} denge.`);
+      return L(`Thanks! I've noted that you'll pay ${amt} by ${when}. Please reply YES to confirm.`, `Shukriya! Maine note kar liya: aap ${when} tak ${amt} denge. Confirm karne ke liye "haan" likhiye.`);
+    }
+    case "remember_preference": return L("Got it, I'll remember that.", "Theek hai, main yaad rakhunga.");
+    case "followup_customer": {
+      const r = resolveOrSay(args.customer);
+      return r.say; // a draft was handled above; "no follow-up" reasons fall back to the raw text
+    }
+    case "record_payment_received": {
+      const r = resolveOrSay(args.customer);
+      return r.say;
+    }
+    default: return undefined;
+  }
+}
 
 export function createSim({ rateLimit = { limit: 30, windowMs: 60000 } } = {}) {
   let w, seq = 0, nMsg = 0, crashN = 0, queue = Promise.resolve(), runlogBusy = null, runlogCache = null;
@@ -97,11 +246,20 @@ export function createSim({ rateLimit = { limit: 30, windowMs: 60000 } } = {}) {
     const traceId = w.traces.begin({ slot, actor, shopId, input, customerId: slot === "customer" ? w.session.customerId : undefined });
     w.meta.set(traceId, { shopId, customerId: slot === "customer" ? w.session.customerId : undefined });
     w.ctx = { kind, traceId };
-    const start = w.log.length;
+    const start = w.log.length, before = new Set(w.app.inbox.list().map((i) => i.id));
     let out;
     try { out = await fn(traceId); }
     finally { w.ctx = { kind: "bot", traceId: undefined }; }
     const added = w.log.slice(start).filter((x) => !phones || phones.includes(x.phone)).map((x) => x.m);
+    // Presentation only: a friendly sentence next to the raw reply. Any failure leaves the raw text alone.
+    try {
+      const trace = w.traces.get(traceId), created = w.app.inbox.list().filter((i) => !before.has(i.id));
+      for (const m of added) {
+        if (m.dir !== "out" || !["bot", "briefing"].includes(m.kind)) continue;
+        const f = friendlyReply({ app: w.app, trace, created, raw: m.text });
+        if (f) m.friendly = f;
+      }
+    } catch { /* raw text stays */ }
     w.traces.end(traceId, [...added].reverse().find((m) => m.dir === "out")?.text ?? null);
     emit({ type: "trace", traceId });
     return { out, traceId, messages: added };

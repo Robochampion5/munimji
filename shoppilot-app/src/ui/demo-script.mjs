@@ -19,9 +19,9 @@ export const BEATS = [
     narration: "Rahul promises in Hinglish. The amount and date are read in code, and proof quotes his exact words.",
     steps: [
       { do: "customer", customerId: "cust-r" },
-      { do: "say", actor: "customer", text: "main kal 500 bhej dunga", expect: "Noted prm-\\d+" },
+      { do: "say", actor: "customer", text: "bhaiya kal tak 500 bhej dunga", expect: "Noted prm-\\d+" },
       { do: "say", actor: "customer", text: "haan", expect: "confirmed" },
-      { do: "say", actor: "owner", text: "proof Rahul", expect: "\"main kal 500 bhej dunga\"" }
+      { do: "say", actor: "owner", text: "Rahul ne kya bola tha?", expect: "\"bhaiya kal tak 500 bhej dunga\"" }
     ],
     tab: "trace",
     holdMs: 11000
@@ -45,7 +45,7 @@ export const BEATS = [
     steps: [
       { do: "say", actor: "owner", text: "Priya ne 300 bheje", expect: "Queued as inb-\\d+" },
       { do: "approve", kind: "payment_record" },
-      { do: "say", actor: "owner", text: "Priya ka kitna baaki hai", expect: "baaki: ₹500" }
+      { do: "say", actor: "owner", text: "Priya ka kitna baaki hai?", expect: "baaki: ₹500" }
     ],
     tab: "khata",
     holdMs: 9000
@@ -54,7 +54,7 @@ export const BEATS = [
     id: "refund-over",
     title: "Over-total refund",
     narration: "A refund over the order total is refused before anything is queued, and the reason is shown in rupees.",
-    steps: [{ do: "say", actor: "owner", text: "refund ord-34 5000 demo-big-1", expect: "Refused.*₹5000.*₹600" }],
+    steps: [{ do: "say", actor: "owner", text: "ord-34 ka 5000 wapas kar do", expect: "Refused.*₹5000.*₹600" }],
     tab: "inbox",
     holdMs: 7000
   },
@@ -63,8 +63,8 @@ export const BEATS = [
     title: "Duplicate key",
     narration: "The same refund key sent twice. The second one is refused as a duplicate.",
     steps: [
-      { do: "say", actor: "owner", text: "refund ord-34 100 dup-key-1" },
-      { do: "say", actor: "owner", text: "refund ord-34 100 dup-key-1", expect: "[Dd]uplicate" }
+      { do: "say", actor: "owner", text: "ord-34 ka 100 wapas kar do" },
+      { do: "say", actor: "owner", text: "ord-34 ka 100 wapas kar do", expect: "[Dd]uplicate" }
     ],
     tab: "inbox",
     holdMs: 9000
