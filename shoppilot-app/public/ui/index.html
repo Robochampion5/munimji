@@ -45,6 +45,11 @@
     <button type="button" id="resetBtn"><span class="long">Reset demo data</span><span class="short">Reset</span></button>
     <button type="button" id="playBtn" class="primary">Play demo</button>
     <button type="button" id="pauseBtn" disabled>Pause</button>
+    <div class="speed normal-only" role="group" aria-label="Demo speed">
+      <button type="button" data-speed="1" aria-pressed="true">1x</button>
+      <button type="button" data-speed="1.5" aria-pressed="false">1.5x</button>
+      <button type="button" data-speed="2" aria-pressed="false">2x</button>
+    </div>
     <div class="anchor">
       <button type="button" id="aboutBtn" aria-label="About the simulator" aria-haspopup="dialog" aria-expanded="false" aria-controls="aboutPanel"><span class="about-label">About</span></button>
       <div id="aboutPanel" class="popover about" role="dialog" aria-label="About this simulator" hidden>
@@ -198,6 +203,7 @@
     <div class="speed" role="group" aria-label="Playback speed">
       <button type="button" data-speed="0.5" aria-pressed="false">0.5x</button>
       <button type="button" data-speed="1" aria-pressed="true">1x</button>
+      <button type="button" data-speed="1.5" aria-pressed="false">1.5x</button>
       <button type="button" data-speed="2" aria-pressed="false">2x</button>
     </div>
   </div>

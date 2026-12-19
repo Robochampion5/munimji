@@ -19,7 +19,7 @@ git clone https://github.com/Robochampion5/shoppilot shoppilot && cd shoppilot
 cd shoppilot-app && pnpm ui        # open http://127.0.0.1:4173 and press "Play demo"
 ```
 
-**Expected result:** a Hinglish briefing, a promise with proof, an approved follow-up, a refused over-total refund and a refused duplicate, a crash that ends with exactly one sandbox bank charge. About 2:09 in Normal mode.
+**Expected result:** a Hinglish briefing, a promise with proof, an approved follow-up, a refused over-total refund and a refused duplicate, a crash that ends with exactly one sandbox bank charge. About 1:31 in Normal mode at 1x (1:01 at 1.5x, 0:45 at 2x; the speed buttons sit next to Pause).
 
 If `pnpm` is not found (Node 25 ships without corepack), run `npm install -g pnpm@10.12.1` first.
 

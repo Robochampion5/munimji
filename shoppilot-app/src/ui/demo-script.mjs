@@ -2,7 +2,7 @@
 // Step and Beat shapes are in docs/design/UI_CONTRACT.md. The messages are the Sharma Store world (src/demo.mjs, day in the life).
 export const SCRIPT_VERSION = 1;
 
-export const CONSTANTS = { typeMsPerChar: 45, replyWaitMs: 600 };
+export const CONSTANTS = { typeMsPerChar: 30, replyWaitMs: 1500 };
 
 export const BEATS = [
   {
@@ -11,7 +11,7 @@ export const BEATS = [
     narration: "The owner's morning briefing in Hinglish: what is due today and what is overdue.",
     steps: [{ do: "briefing" }],
     tab: "inbox",
-    holdMs: 16000
+    holdMs: 9000
   },
   {
     id: "promise",
@@ -24,7 +24,7 @@ export const BEATS = [
       { do: "say", actor: "owner", text: "proof Rahul", expect: "\"main kal 500 bhej dunga\"" }
     ],
     tab: "trace",
-    holdMs: 18000
+    holdMs: 11000
   },
   {
     id: "followup",
@@ -36,7 +36,7 @@ export const BEATS = [
       { do: "approve", kind: "followup" }
     ],
     tab: "inbox",
-    holdMs: 16000
+    holdMs: 9000
   },
   {
     id: "payment",
@@ -48,7 +48,7 @@ export const BEATS = [
       { do: "say", actor: "owner", text: "Priya ka kitna baaki hai", expect: "baaki: ₹500" }
     ],
     tab: "khata",
-    holdMs: 16000
+    holdMs: 9000
   },
   {
     id: "refund-over",
@@ -56,7 +56,7 @@ export const BEATS = [
     narration: "A refund over the order total is refused before anything is queued, and the reason is shown in rupees.",
     steps: [{ do: "say", actor: "owner", text: "refund ord-34 5000 demo-big-1", expect: "Refused.*₹5000.*₹600" }],
     tab: "inbox",
-    holdMs: 14000
+    holdMs: 7000
   },
   {
     id: "duplicate",
@@ -67,7 +67,7 @@ export const BEATS = [
       { do: "say", actor: "owner", text: "refund ord-34 100 dup-key-1", expect: "[Dd]uplicate" }
     ],
     tab: "inbox",
-    holdMs: 16000
+    holdMs: 9000
   },
   {
     id: "crash",
@@ -75,7 +75,7 @@ export const BEATS = [
     narration: "The process is killed in the middle of a payment. The retry cannot double-charge.",
     steps: [{ do: "crash" }],
     tab: "trace",
-    holdMs: 16000
+    holdMs: 9000
   },
   {
     id: "evals",
@@ -83,7 +83,7 @@ export const BEATS = [
     narration: "Offline eval scores. The brain is a rule-based stand-in; these are its scores on the main suite and on unseen messages.",
     steps: [{ do: "tab", tab: "evals" }],
     tab: "evals",
-    holdMs: 18000
+    holdMs: 10000
   },
   {
     id: "runlog",
@@ -91,7 +91,7 @@ export const BEATS = [
     narration: "One line per demo step, computed from what actually happened.",
     steps: [{ do: "tab", tab: "runlog" }],
     tab: "runlog",
-    holdMs: 4000
+    holdMs: 3000
   }
 ];
 

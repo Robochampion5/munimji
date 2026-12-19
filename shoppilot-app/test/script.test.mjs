@@ -7,7 +7,7 @@ const IDS = ["briefing", "promise", "followup", "payment", "refund-over", "dupli
 
 test("script version and constants", () => {
   assert.equal(SCRIPT_VERSION, 1);
-  assert.deepEqual(CONSTANTS, { typeMsPerChar: 45, replyWaitMs: 600 });
+  assert.deepEqual(CONSTANTS, { typeMsPerChar: 30, replyWaitMs: 1500 });
 });
 
 test("the nine beats, in order", () => {
@@ -60,9 +60,9 @@ test("no beat text mentions WhatsApp or calls the brain an AI model", () => {
   assert.doesNotMatch(all, /AI-powered/i);
 });
 
-test("total at 1x is between 150 s and 165 s", () => {
+test("total at 1x is between 100 s and 115 s (about 30% under the old 152 s)", () => {
   const t = totalMs(BEATS, 1);
-  assert.ok(t >= 150000 && t <= 165000, `total ${t}`);
+  assert.ok(t >= 100000 && t <= 115000, `total ${t}`);
 });
 
 test("2x and 0.5x divide the 1x total", () => {
@@ -75,9 +75,9 @@ test("2x and 0.5x divide the 1x total", () => {
 
 test("totalMs follows the formula on a tiny script", () => {
   const beats = [{ holdMs: 1000, steps: [{ do: "say", actor: "owner", text: "abcd" }, { do: "briefing" }] }];
-  // 4 chars * 45 + 600 for the say, 600 for the briefing, 1000 hold
-  assert.equal(totalMs(beats), 180 + 600 + 600 + 1000);
-  assert.equal(totalMs(beats, 2), Math.round((180 + 600 + 600 + 1000) / 2));
+  // 4 chars * 30 + 1500 for the say, 1500 for the briefing, 1000 hold
+  assert.equal(totalMs(beats), 120 + 1500 + 1500 + 1000);
+  assert.equal(totalMs(beats, 2), Math.round((120 + 1500 + 1500 + 1000) / 2));
 });
 
 test("run log beat holds briefly: the result is cached, nothing is computed", () => {
@@ -86,8 +86,9 @@ test("run log beat holds briefly: the result is cached, nothing is computed", ()
   assert.deepEqual(runlog.steps, [{ do: "tab", tab: "runlog" }]);
 });
 
-test("totals at 1x, 0.5x and 2x", () => {
-  assert.equal(totalMs(BEATS, 1), 152435);
-  assert.equal(totalMs(BEATS, 0.5), 304870);
-  assert.equal(totalMs(BEATS, 2), 76218);
+test("totals at 1x, 1.5x, 0.5x and 2x", () => {
+  assert.equal(totalMs(BEATS, 1), 106990);
+  assert.equal(totalMs(BEATS, 1.5), 71327);
+  assert.equal(totalMs(BEATS, 0.5), 213980);
+  assert.equal(totalMs(BEATS, 2), 53495);
 });
