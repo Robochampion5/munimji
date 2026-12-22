@@ -5,7 +5,7 @@
 A WhatsApp-style assistant for small shops that asks the owner before anything risky. Built for WhatsApp, not yet deployed: it runs as a local chat simulator with sandbox money and JSON-file storage.
 
 Repo: https://github.com/Robochampion5/munimji
-Demo video: <link to be added>
+Demo video: https://drive.google.com/file/d/1IfCVC2RIcXbwq_UkeREQuD-DCTq4G_2I/view
 
 **At a glance:** Track 1 (Real business problems) · built on [Omega](https://github.com/future-agi/omega), Future AGI's open-source agent framework · runs offline with no keys, accounts or network · money moves only in a sandbox ledger · 481 tests.
 
@@ -61,7 +61,7 @@ The simulator uses **fictional data only** (invented shops, customers and amount
 | Works live end to end | `pnpm ui`, then "Play demo": chat, approval, guard refusals, virtual clock with quiet hours, crash and resume, all against the real code paths (no mocked replies). `pnpm demo` runs the same story in the terminal and ends with 14 of 14 PASS. |
 | Does not hallucinate | Answers come from stored records read through tools. Unknown ids return not-found. Amounts are parsed in code. No model in this build. See [How the agent avoids hallucinating](#how-the-agent-avoids-hallucinating). Scored by 85 main evals and 17 held-out cases ([EVALS.md](EVALS.md)). |
 | Agent design | Default-deny tool firewall, request-time guard, approval inbox, journaled payment saga, pairing gate. See [Agent design](#agent-design). |
-| Future AGI usage (bonus) | Built on Omega: agent loop, tool firewall, durable saga journal, eval runner, memory erasure. **Optional Future AGI tracing and evals:** with keys in `.env`, every message, brain proposal, firewall and guard decision and approval is traced, and `pnpm evals` publishes all 102 cases to the portal. Without keys nothing is sent. See [Future AGI](#future-agi). |
+| Future AGI usage (bonus) | Built on Omega: agent loop, tool firewall, durable saga journal, eval runner, memory erasure. **Optional Future AGI tracing and evals:** with keys in `.env`, messages, brain proposals, firewall and guard decisions and approvals are traced, and `pnpm evals` publishes all 102 cases to the portal. Without keys nothing is sent. See [Future AGI](#future-agi). |
 
 ## Screenshots
 
@@ -134,6 +134,16 @@ Tracing and eval upload are optional, and off unless both `FI_API_KEY` and `FI_S
 - **Every message is traced** to the project `munimji`: message → brain proposal → firewall → tool → guard. The owner's approval or rejection is its own `owner decision` trace, linked to the message by `munimji.inboxId`. Two exceptions: a stranger's pairing exchange (its reply holds a one-time code) and messages rejected as too long or unreadable.
 - **Eval results are uploaded** by `pnpm evals`: **85/85 main** (`munimji-evals-main`) and **16/17 held-out** (`munimji-evals-heldout`).
 - **The pass/fail checks are our own, not Future AGI's scoring.** Our code decides each case. The portal's `munimji_case_passed` score only compares that verdict with "pass", so it displays our result and is not an independent grade.
+
+| Message traces | A refused refund |
+|---|---|
+| ![Future AGI trace list for the munimji project: owner messages, customer messages and owner decisions](docs/screenshots/portal-traces.png) | ![Opened trace for "refund ord-34 5000 demo-big-1" with the guard step selected, showing decision refused](docs/screenshots/portal-refund-refused.png) |
+| Each row is one message or one owner decision. | The guard's output is `"decision": "refused"`: ₹5000 is more than the ₹600 order total. The green "Passed" badge is the portal's label for the step, not our decision. |
+
+| Main evals: 85/85 | Held-out evals: 16/17 |
+|---|---|
+| ![Portal table of the main eval run, all 85 cases at 100 percent for munimji_case_passed](docs/screenshots/portal-evals-main.png) | ![Portal table of the held-out eval run, 16 cases at 100 percent and ho-14 at 0 percent](docs/screenshots/portal-evals-heldout.png) |
+| One run, both pages of the table joined (50 + 35 cases). | The one failure is ho-14, whose expected value is wrong in the case itself. |
 
 Limits:
 

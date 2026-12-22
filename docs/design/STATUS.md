@@ -4,18 +4,18 @@ Repo: https://github.com/Robochampion5/munimji (Track 1: Real business problems)
 
 ## What passed
 - Clean clone, `./scripts/setup.sh`: clones Omega, pins it to `d8e4dbfb847111f078f018ba21dc39003357c0eb`, builds the three packages Munimji links, installs the app. About 47 s (measured on the `v1-submission` code; not re-run on `features-v2`, which adds no dependencies).
-- `cd munimji-app && pnpm test`: **469 tests, 469 pass, 0 fail, 0 todo** (278 from Phase 7, 176 for Phase 7.1/7.2 security work, 4 for the F-01 charge guard; F-01 is fixed) (v2 modules, Hinglish parser, khata, reconciliation, proof, briefing, quiet hours; plus payment guard and saga crash recovery, execution guard, firewall, approval flow, nightly idempotence, pairing, WhatsApp signature check, erasure proof, parser, follow-up rules, evals).
+- `cd munimji-app && pnpm test`: **481 tests, 481 pass, 0 fail, 0 todo** (278 from Phase 7, 176 for Phase 7.1/7.2 security work, 4 for the F-01 charge guard; F-01 is fixed) (v2 modules, Hinglish parser, khata, reconciliation, proof, briefing, quiet hours; plus payment guard and saga crash recovery, execution guard, firewall, approval flow, nightly idempotence, pairing, WhatsApp signature check, erasure proof, parser, follow-up rules, evals).
 - `pnpm demo`: 14 steps (8 core + a Hinglish day in the life), ending with a RUN LOG of 14/14 PASS.
 - `pnpm evals`: **85/85 (100%)** main suite (original 41 went 20 to 38 to 41; v2 44 went 3 to 44). Held-out set, reported separately: **raw 8/17, after fixes 16/17, 1 bad case** (ho-14's expected number is wrong). No money moved during evals. `cases.json` was never edited to fit the code.
 - Phase 7, `pnpm ui` (local chat simulator, `docs/design/UI_CONTRACT.md`): 127.0.0.1 only, Host and Origin checks, no CORS, identity bound server-side, cross-shop list/approve/reject blocked, virtual clock with quiet-hours hold and release, local trace ("Why?"), autoplay of the DEMO.md beats (about 1:47 at 1x), Evals and Run log tabs. Checked in a headless Chrome at 1920x1080 and 1440x900 (normal and `?present=1`); see the report for what was not checked. Results file `evals/results/phase7.json`.
 - Omega reference cookbooks 12, 13, 14, 24, 30, 38, 41, 42, 55, 63, 65: all run and pass offline (91 tests), see `docs/design/SETUP_LOG.md`.
+- Future AGI tracing and evals are **enabled, and optional**: off unless `FI_API_KEY` and `FI_SECRET_KEY` are in `.env`. Uploaded eval results match the local ones (85/85 main, 16/17 held-out). The pass/fail checks are our own, not Future AGI's scoring.
 - Secret check: only `.env.example` is tracked; the working tree and full git history were scanned for keys, tokens and private keys, with none found.
 
 ## What failed
 - Held-out ho-14 fails because its expected balance (260) is wrong; the true balance is 285. Left unedited on purpose (`EVALS.md`).
 - Phase 5.2: `approve`/`deny` are shop-scoped (CLI needs `--shop`; no auth behind it); refunds on part-paid orders are allowed up to the amount collected; customers asking about another customer's balance are refused. Tests in `test/phase52.test.mjs`.
 - Deliberate limits: the brain is rule-based, not a model; JSON files (atomic writes under a lock, not a database); WhatsApp adapter only tested with a fake fetch; `PAYMENTS_MODE=live` has no processor and throws.
-- Future AGI tracing and evals are **not enabled** because platform keys are not available yet.
 
 ## Who did what
 - Haiku subagents: A (cookbook verification, `docs/design/SETUP_LOG.md`), B (seed data), C (payment and firewall tests), D (first README), E (first draft of the eval cases), F (execution-guard tests), G (parser and follow-up tests), H (`DEMO.md`, `docs/design/SLIDES_OUTLINE.md`). Each result was reviewed and run before acceptance.
@@ -25,7 +25,7 @@ Repo: https://github.com/Robochampion5/munimji (Track 1: Real business problems)
 ## Still manual
 - Record the demo video, following `DEMO.md`.
 - Submit on Spaces.
-- Optional later: Future AGI tracing and evals once keys exist, a real model for the brain, real WhatsApp. None are on, and each needs your explicit go-ahead.
+- Optional later: a real model for the brain, real WhatsApp. Neither is on, and each needs your explicit go-ahead.
 
 ## Phase 7.1 and 7.2 (simulator polish, security hardening)
 - Polish: causal trace order (intent, tool call, guard decision); phone-shaped chats with typing indicator and date separators; keyboard and screen-reader pass (aria-live logs, Esc closes popovers, focus rings); contrast checked by `scripts/contrast.mjs` (26 of 26 pairs pass AA); no overflow at 1280px; Run log shows the cached result with a Re-run button; screenshots in `docs/screenshots/`.
