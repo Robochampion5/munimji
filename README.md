@@ -61,7 +61,7 @@ The simulator uses **fictional data only** (invented shops, customers and amount
 | Works live end to end | `pnpm ui`, then "Play demo": chat, approval, guard refusals, virtual clock with quiet hours, crash and resume, all against the real code paths (no mocked replies). `pnpm demo` runs the same story in the terminal and ends with 14 of 14 PASS. |
 | Does not hallucinate | Answers come from stored records read through tools. Unknown ids return not-found. Amounts are parsed in code. No model in this build. See [How the agent avoids hallucinating](#how-the-agent-avoids-hallucinating). Scored by 85 main evals and 17 held-out cases ([EVALS.md](EVALS.md)). |
 | Agent design | Default-deny tool firewall, request-time guard, approval inbox, journaled payment saga, pairing gate. See [Agent design](#agent-design). |
-| Future AGI usage (bonus) | Built on Omega: agent loop, tool firewall, durable saga journal, eval runner, memory erasure. **Optional Future AGI tracing and evals:** with keys in `.env`, every message, brain proposal, firewall and guard decision and approval is traced, and `pnpm evals` publishes all 102 cases to the portal. Without keys nothing is sent. See [Future AGI portal](#future-agi-portal-optional). |
+| Future AGI usage (bonus) | Built on Omega: agent loop, tool firewall, durable saga journal, eval runner, memory erasure. **Optional Future AGI tracing and evals:** with keys in `.env`, every message, brain proposal, firewall and guard decision and approval is traced, and `pnpm evals` publishes all 102 cases to the portal. Without keys nothing is sent. See [Future AGI](#future-agi). |
 
 ## Screenshots
 
@@ -127,15 +127,19 @@ Every answer and decision comes from stored records read through tools, never fr
 **From Omega:** the agent loop, the default-deny tool firewall, the durable saga journal, the eval runner and memory erasure. `scripts/setup.sh` clones Omega at pinned commit `d8e4dbfb` (it is not vendored here).
 **Cookbooks that inspired it (all run offline, see [setup log](docs/design/SETUP_LOG.md)):** 12 approval-gated ops agent, 13 durable approval inbox, 14 default-deny tool firewall, 24 cross-session user profile, 30 GDPR erasure, 38 wait for customer reply, 41 nightly scheduled agent, 42 payment saga, 55 regression and trajectory evals, 63 Slack and WhatsApp handlers, 65 pairing-gated bot.
 
-## Future AGI portal (optional)
+## Future AGI
 
-Put `FI_API_KEY` and `FI_SECRET_KEY` in `.env` (next to `.env.example`; it is gitignored). Without both, the app makes no request to Future AGI.
+Tracing and eval upload are optional, and off unless both `FI_API_KEY` and `FI_SECRET_KEY` are in `.env` (gitignored; see `.env.example`). Without them the app sends nothing to Future AGI.
 
-- **Tracing** (`pnpm demo`, `pnpm ui`, the CLI) goes to the project `munimji`. Each message is one trace: `owner message` or `customer message` → `brain proposal` → `firewall: <tool>` → `tool: <tool>` → `guard: <request>`. Each approval or denial is its own `owner decision` trace; `munimji.inboxId` links it to the message that asked for it.
-- **Evals** (`pnpm evals`) go to `munimji-evals-main` (85 cases) and `munimji-evals-heldout` (17), kept apart on purpose. Our judges decide pass or fail; the platform's own `accuracy` template scores that verdict as `munimji_case_passed`. The command fails if any portal score is missing or differs from ours. The platform allows 300 evals an hour and one upload uses at least 102, so an upload can stop early; it then prints the `pnpm evals --resume <run time>` command that finishes it.
-- **Privacy:** phone numbers are masked and text is cut to 200 characters in message traces. Customer names and message text are sent; `OMEGA_FI_CAPTURE_CONTENT=false` leaves inputs and outputs out. Omega's built-in exporter is switched off because it does not mask phone numbers.
-- **Limits:** `munimji erase` cannot delete traces already sent to Future AGI. A stranger's pairing exchange is not traced, because its reply holds a one-time code; nor is a message rejected as too long or unreadable.
-- `FI_API_KEY= pnpm demo` turns tracing off for one run.
+- **Every message is traced** to the project `munimji`: message → brain proposal → firewall → tool → guard. The owner's approval or rejection is its own `owner decision` trace, linked to the message by `munimji.inboxId`. Two exceptions: a stranger's pairing exchange (its reply holds a one-time code) and messages rejected as too long or unreadable.
+- **Eval results are uploaded** by `pnpm evals`: **85/85 main** (`munimji-evals-main`) and **16/17 held-out** (`munimji-evals-heldout`).
+- **The pass/fail checks are our own, not Future AGI's scoring.** Our code decides each case. The portal's `munimji_case_passed` score only compares that verdict with "pass", so it displays our result and is not an independent grade.
+
+Limits:
+
+- Phone numbers are masked, but **customer names and message text are sent** (cut to 200 characters in message traces). Set `OMEGA_FI_CAPTURE_CONTENT=false` to leave inputs and outputs out.
+- **Erasing a customer cannot delete traces already sent** to Future AGI.
+- The platform allows 300 evals an hour. If an upload stops early, it prints the `pnpm evals --resume <run time>` command that finishes it.
 
 ## Evals
 
