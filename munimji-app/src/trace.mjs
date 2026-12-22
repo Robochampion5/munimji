@@ -14,7 +14,8 @@ const refsOf = (refs) => {
   return out;
 };
 
-export function createTraceStore({ now = () => new Date(), redact = (s) => s } = {}) {
+// exporting: only set when Future AGI tracing is on. Adds "firewall" events and wall-clock times (startMs, ms, endMs) for the exported spans.
+export function createTraceStore({ now = () => new Date(), redact = (s) => s, exporting = false } = {}) {
   const red = typeof redact === "function" ? redact : (s) => s;
   const traces = new Map(); // id -> live trace, insertion order = oldest first
   let n = 0;
@@ -41,12 +42,12 @@ export function createTraceStore({ now = () => new Date(), redact = (s) => s } =
   // Returns a handle whose update() fills in detail and refs later (the tool event opens at call start, its outcome comes at return).
   const emit = (type, label, detail, refs) => {
     try {
-      if (!open || !TYPES.has(type)) return undefined;
-      const ev = { seq: open.events.length + 1, type, label: sv(label) ?? "", detail: copyDetail(detail), refs: refsOf(refs) };
+      if (!open || !(TYPES.has(type) || (exporting && type === "firewall"))) return undefined;
+      const ev = { seq: open.events.length + 1, type, label: sv(label) ?? "", detail: copyDetail(detail), refs: refsOf(refs), ...(exporting && { ms: Date.now() }) };
       open.events.push(ev);
       return {
         update(d, r) {
-          try { Object.assign(ev.detail, copyDetail(d)); Object.assign(ev.refs, refsOf(r)); } catch { /* observation only */ }
+          try { Object.assign(ev.detail, copyDetail(d)); Object.assign(ev.refs, refsOf(r)); if (exporting) ev.endMs = Date.now(); } catch { /* observation only */ }
         }
       };
     } catch { return undefined; /* observation only: a bad event is dropped */ }
@@ -62,7 +63,7 @@ export function createTraceStore({ now = () => new Date(), redact = (s) => s } =
     begin({ slot, actor, shopId, input, customerId } = {}) {
       if (open) end(open.id, null); // one trace at a time: close the previous one first
       const id = `tr-${++n}`;
-      open = { id, at: now().toISOString(), slot: sv(slot), actor: sv(actor), shopId: sv(shopId), customerId: sv(customerId), input: sv(input), reply: null, events: [] };
+      open = { id, at: now().toISOString(), slot: sv(slot), actor: sv(actor), shopId: sv(shopId), customerId: sv(customerId), input: sv(input), reply: null, events: [], ...(exporting && { startMs: Date.now() }) };
       traces.set(id, open);
       if (traces.size > KEEP) traces.delete(traces.keys().next().value);
       return id;

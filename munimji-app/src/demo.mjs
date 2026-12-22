@@ -13,10 +13,10 @@ import { createPayments } from "./payments.mjs";
 const say = (s) => console.log(s);
 
 
-export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "munimji-demo-")), log = say } = {}) {
+export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "munimji-demo-")), log = say, trace } = {}) {
   const step = (s) => log(`\n== ${s}`); // headings follow the caller's log, so a silent run prints nothing
   let clock = new Date("2026-12-17T10:00:00Z");
-  const app = createApp({ dir, now: () => clock });
+  const app = createApp({ dir, now: () => clock, trace });
   app.seed();
   const gw = createGateway(app);
   gw.linkOwners();
@@ -99,7 +99,7 @@ export async function runDemo({ dir = mkdtempSync(join(tmpdir(), "munimji-demo-"
   out.erasure = { proof, file };
 
   // ---- Day in the life: a Hinglish-speaking INR shop (Sharma Store, Asia/Kolkata). Same offline rules, new world. ----
-  const day = createApp({ dir: join(dir, "day"), now: () => new Date("2026-12-20T04:00:00Z") }); // 09:30 IST, outside quiet hours
+  const day = createApp({ dir: join(dir, "day"), now: () => new Date("2026-12-20T04:00:00Z"), trace }); // 09:30 IST, outside quiet hours
   const shop = { id: "shop-in", name: "Sharma Store", ownerPhone: "919800000000", currency: "INR", timezone: "Asia/Kolkata", ownerLang: "hinglish" };
   const people = [["cust-r", "Rahul Sharma", "919800000101", "hi"], ["cust-p", "Priya Iyer", "919800000102", "hi"], ["cust-a", "Amit Gupta", "919800000103", "hi"]];
   const mkOrder = (id, cust, total, at) => ({ id, shopId: shop.id, customerId: cust, totalUsd: total, status: "unpaid", createdAt: at });

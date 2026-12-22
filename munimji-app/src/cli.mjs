@@ -8,8 +8,10 @@ import { createInboxServer } from "./web.mjs";
 import { createWhatsApp, WHATSAPP_VARS } from "./whatsapp.mjs";
 import { briefingFor } from "./v2.mjs";
 import { runDemo } from "./demo.mjs";
+import { startTracing } from "./futureagi.mjs";
 
 for (const f of [".env", new URL("../../.env", import.meta.url)]) { try { process.loadEnvFile(f); } catch { /* no .env: offline defaults */ } }
+startTracing();
 
 const [cmd, ...args] = process.argv.slice(2);
 const flag = (n) => { const i = args.indexOf(n); return i === -1 ? undefined : args[i + 1]; };

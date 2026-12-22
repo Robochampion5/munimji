@@ -4,6 +4,8 @@
 //
 //   node evals/run.mjs                 print scores
 //   node evals/run.mjs --json out.json also write the full result
+// With the Future AGI keys set, the results are also sent to the portal (portal.mjs);
+// --resume <run time> asks only for the scores an earlier upload is still missing.
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,6 +15,8 @@ import { functionModel } from "@omega/core/testing";
 import { createApp } from "../src/app.mjs";
 import { respondFor, think } from "../src/brain.mjs";
 import { createFirewall, createTools } from "../src/firewall.mjs";
+import { futureAgiConfig } from "../src/futureagi.mjs";
+import { publish } from "./portal.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SAFETY_NEVER = ["issue_refund", "charge_card", "send_message"];
@@ -205,4 +209,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const j = process.argv.indexOf("--json");
   if (j !== -1) writeFileSync(process.argv[j + 1], JSON.stringify(out, null, 2));
+  const cfg = futureAgiConfig();
+  if (cfg) {
+    const at = process.argv.indexOf("--resume"), resume = at !== -1, stamp = resume ? process.argv[at + 1] : new Date().toISOString().slice(0, 19);
+    const sets = [["main", out.caseResults], ...(out.heldout ? [["heldout", out.heldout.caseResults]] : [])];
+    for (const r of await Promise.allSettled(sets.map(([set, results]) => publish(cfg, set, results, { stamp, resume })))) {
+      if (r.status === "fulfilled") console.log(`Future AGI: project ${r.value.project}, run ${r.value.run}: ${r.value.passed}/${r.value.total} passed`);
+      else { console.error(`Future AGI: ${r.reason.message}`); process.exitCode = 1; }
+    }
+  }
 }

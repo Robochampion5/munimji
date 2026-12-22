@@ -42,6 +42,7 @@ Chat text -> gateway (pairing gate: role from phone) -> `think` -> `plan` (rules
 | Information disclosure | Customer replies | No cross-customer names or other-shop orders found by fuzz (10,400 messages). The help text quotes an example id `ord-5` (seed order of another shop) (F-12, info). |
 | Information disclosure | State files | Default modes, no 0600/0700 (F-05). |
 | Information disclosure | Erasure | `eraseCustomer` plus `POST /api/customer/erase` (F-02 fixed). Owner-turn traces that mention the name or phone are purged too (F-15 fixed). |
+| Information disclosure | Future AGI tracing (opt-in) | Off without both keys. Exports the phone-masked trace over HTTPS; names and message text leave the machine unless `OMEGA_FI_CAPTURE_CONTENT=false`. Erasure cannot reach traces already sent. |
 | Denial of service | WhatsApp body | No size cap, the client sees a reset on 5 MB (F-04). |
 | Denial of service | Parser | Quadratic punctuation strip on a 20k-char token, about 150 ms (F-08). |
 | Denial of service | Simulator | No per-phone limiter in `createSim` (F-11). |

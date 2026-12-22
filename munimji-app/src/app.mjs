@@ -13,11 +13,12 @@ import { orderBalance } from "./khata.mjs";
 import { customerByPhone } from "./proof.mjs";
 import { quietHold } from "./followup.mjs";
 import { fmtMoney, toMinor } from "./money.mjs";
+import { liveTrace, traced } from "./futureagi.mjs";
 
-export function createApp({ dir = stateDir(), now = () => new Date(), env = process.env, channel, payments: paymentOverrides = {} } = {}) {
+export function createApp({ dir = stateDir(), now = () => new Date(), env = process.env, channel, payments: paymentOverrides = {}, trace = liveTrace() } = {}) {
   const data = jsonFile(join(dir, "data.json"), { shops: [], customers: [], orders: [], refundRequests: [] });
   const app = {
-    dir, now, env,
+    dir, now, env, trace,
     channel: channel ?? createMockChannel(dir),
     inbox: createInbox(dir, { now }),
     promises: createPromises(dir, { now }),
@@ -148,5 +149,12 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
   const where = (i) => ({ orderId: i.payload?.orderId, inboxId: i.id, customerId: i.payload?.customerId });
   app.approve = async (id, opts) => { const r = await approveItem(id, opts); app.trace?.emit("guard", "approve", { decision: r.status, reason: r.result?.error ?? r.result?.reason }, where(r)); return r; };
   app.deny = (id, opts) => { const r = denyItem(id, opts); app.trace?.emit("guard", "deny", { decision: "denied" }, where(r)); return r; };
+  // One exported trace per decision (only when Future AGI tracing is on).
+  const decideTraced = (verb, run) => (id, opts) => {
+    const i = app.inbox.get(id), p = i?.payload ?? {};
+    return traced(app, { slot: "approval", actor: "owner", shopId: i && app.shopOfItem(i), customerId: p.customerId ?? app.order(p.orderId)?.customerId, input: `${verb} ${id}${i ? `: ${i.summary}` : ""}` }, () => run(id, opts));
+  };
+  app.approve = decideTraced("approve", app.approve);
+  app.deny = decideTraced("deny", app.deny);
   return app;
 }

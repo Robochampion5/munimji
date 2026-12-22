@@ -8,6 +8,7 @@ import { decideFollowup } from "./followup.mjs";
 import { parseMessage } from "./lang/index.mjs";
 import { composeFollowup } from "./v2.mjs";
 import { toMajor } from "./money.mjs";
+import { traced } from "./futureagi.mjs";
 
 const num = (s) => Number(s);
 const OWNER_TOOLS = {
@@ -107,13 +108,18 @@ export function respondFor(role, { epoch, now, tz, trace } = {}) {
   };
 }
 
-export async function think(app, { role, customerId, shopId, text, sessionId, epoch }) {
+export async function think(app, args) {
+  const { role, customerId, shopId, text } = args;
+  return traced(app, { slot: role, actor: role, shopId: shopId ?? app.customer(customerId)?.shopId, customerId, input: text }, () => runBrain(app, args));
+}
+
+async function runBrain(app, { role, customerId, shopId, text, sessionId, epoch }) {
   const shop = app.shop(shopId ?? app.customer(customerId)?.shopId);
   const model = functionModel({ id: "offline-rules", respond: respondFor(role, { epoch, now: app.now(), tz: shop.timezone, trace: app.trace }) });
   const result = await runAgent(
     { id: "munimji", name: "Munimji", instructions: "Help the shop and its customers. Use tools; never act directly.", model: model.id, tools: createTools(app, { customerId, shopId: role === "system" ? undefined : shop.id, messageText: text }) },
     text,
-    { providers: [model], preActionAuthorizer: createFirewall({ role }), run: { sessionId, userId: customerId ?? role } }
+    { providers: [model], preActionAuthorizer: createFirewall({ role, trace: app.trace }), run: { sessionId, userId: customerId ?? role } }
   );
   return typeof result.content === "string" ? result.content : JSON.stringify(result.content);
 }

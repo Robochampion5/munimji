@@ -17,6 +17,7 @@ import { eraseCustomer } from "../erase.mjs";
 import { createRateLimiter } from "../security/ratelimit.mjs";
 import { maskPhones, redactDeep } from "../security/redact.mjs";
 import { createTraceStore } from "../trace.mjs";
+import { exportTrace, tracingOn } from "../futureagi.mjs";
 import { localParts, zonedToUtc } from "../tz.mjs";
 import { briefingFor } from "../v2.mjs";
 import { buildBriefing } from "../briefing.mjs";
@@ -212,7 +213,7 @@ export function createSim({ rateLimit = { limit: 30, windowMs: 60000 } } = {}) {
     const gw = createGateway(app);
     gw.linkOwners();
     for (const c of app.data().customers) gw.identity.link({ platform: app.channel.platform, platformUserId: c.phone, accountId: `customer:${c.id}`, userName: c.name });
-    const traces = createTraceStore({ now: () => world.clock, redact: maskPhones });
+    const traces = createTraceStore({ now: () => world.clock, redact: maskPhones, exporting: tracingOn() });
     traces.attach(app);
     // Transcripts are recorded where the channel sends, so approved follow-ups and released holds show up too.
     const rawSend = app.channel.send;
@@ -260,7 +261,8 @@ export function createSim({ rateLimit = { limit: 30, windowMs: 60000 } } = {}) {
         if (f) m.friendly = f;
       }
     } catch { /* raw text stays */ }
-    w.traces.end(traceId, [...added].reverse().find((m) => m.dir === "out")?.text ?? null);
+    const ended = w.traces.end(traceId, [...added].reverse().find((m) => m.dir === "out")?.text ?? null);
+    exportTrace(ended);
     emit({ type: "trace", traceId });
     return { out, traceId, messages: added };
   }
@@ -424,7 +426,7 @@ export function createSim({ rateLimit = { limit: 30, windowMs: 60000 } } = {}) {
       runlogBusy ??= (async () => {
         const dir = mkdtempSync(join(tmpdir(), "munimji-runlog-"));
         try {
-          const out = await runDemo({ dir, log: () => {} });
+          const out = await runDemo({ dir, log: () => {}, trace: null });
           const steps = redactDeep(out.checks);
           runlogCache = { steps, passed: steps.filter((c) => c.ok).length, total: steps.length, moneyMoved: false, computedAt: new Date().toISOString() };
           return { ...runlogCache, cached: false };

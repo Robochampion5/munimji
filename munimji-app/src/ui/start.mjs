@@ -1,7 +1,9 @@
 // `pnpm ui`: starts the local simulator on 127.0.0.1 only. Offline; no keys; sandbox money.
 import { createSim } from "./sim.mjs";
 import { startUi } from "./server.mjs";
+import { startTracing } from "../futureagi.mjs";
 
+startTracing(); // before createSim, which reads whether tracing is on
 const port = Number(process.env.MUNIMJI_UI_PORT ?? process.argv[2] ?? 4173);
 const sim = createSim();
 const { url } = await startUi({ sim, port });

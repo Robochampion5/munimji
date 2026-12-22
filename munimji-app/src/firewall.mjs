@@ -30,7 +30,7 @@ export const RULES = {
   charge_card: "deny"
 };
 
-export function createFirewall({ role, seen = [] }) {
+export function createFirewall({ role, seen = [], trace }) {
   const policy = createDefaultDenyPreActionAuthorizer({
     trustedTools: [],
     allow: ({ toolName }) => {
@@ -41,7 +41,10 @@ export function createFirewall({ role, seen = [] }) {
     }
   });
   const audit = { authorize: (input) => { seen.push(input.toolName); return { allowed: true }; } };
-  return composePreActionAuthorizers(policy, audit);
+  const firewall = composePreActionAuthorizers(policy, audit);
+  if (!trace) return firewall;
+  // Observation only: report the decision, then pass it through unchanged.
+  return { authorize: async (input) => { const d = await firewall.authorize(input); trace.emit("firewall", input.toolName, { decision: d.allowed ? "allowed" : "denied", reason: d.reason, args: input.arguments }); return d; } };
 }
 
 const denied = (name) => () => { throw new Error(`${name} must never run: it is denied by the firewall`); };
