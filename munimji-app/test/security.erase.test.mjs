@@ -157,7 +157,7 @@ test("the proof file holds counts only, no message text", () => {
 
 test("CLI: erase works for a shop-1 customer, fails for another shop and without --shop", () => {
   const dir = mkdtempSync(join(tmpdir(), "munimji-sec-cli-"));
-  const env = { ...process.env, MUNIMJI_STATE: dir, FI_API_KEY: "", FI_SECRET_KEY: "" }; // never trace from a test, even with keys in .env
+  const env = { ...process.env, MUNIMJI_STATE: dir, FI_API_KEY: "", FI_SECRET_KEY: "", TRAJECTDB_URL: "" }; // never trace from a test, even with keys in .env
   try {
     const seed = spawnSync(process.execPath, [CLI, "seed"], { env, cwd: APP_ROOT, encoding: "utf8" });
     assert.equal(seed.status, 0, seed.stderr);

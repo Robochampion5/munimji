@@ -8,10 +8,11 @@ import { createInboxServer } from "./web.mjs";
 import { createWhatsApp, WHATSAPP_VARS } from "./whatsapp.mjs";
 import { briefingFor } from "./v2.mjs";
 import { runDemo } from "./demo.mjs";
-import { startTracing } from "./futureagi.mjs";
+import { futureAgiConfig, startTracing, trajectDb } from "./futureagi.mjs";
+import { explainOrder, trajectDbConfig } from "./trajectdb.mjs";
 
 for (const f of [".env", new URL("../../.env", import.meta.url)]) { try { process.loadEnvFile(f); } catch { /* no .env: offline defaults */ } }
-startTracing();
+try { startTracing(futureAgiConfig(), trajectDbConfig()); } catch (e) { console.error(`error: ${e.message}`); process.exit(1); }
 
 const [cmd, ...args] = process.argv.slice(2);
 const flag = (n) => { const i = args.indexOf(n); return i === -1 ? undefined : args[i + 1]; };
@@ -47,6 +48,13 @@ const commands = {
     if (c.shopId !== shopFlag()) throw new Error(`no customer matches ${pos[0]}`); // another shop's customer reads as not found
     const r = await eraseCustomer(a, c.id, { gateway: createGateway(a) });
     console.log(`erased ${r.recordsErased} memory record(s), ${r.promisesScrubbed} promise source(s), ${r.inboxScrubbed} queued message(s) for ${c.id}; proof: ${r.proofFile}`);
+    if (r.trajectTraces !== null) console.log(`TrajectDB: deleted ${r.trajectTraces} trace(s); checked again, 0 left.${c.erased ? " The name was already erased, so traces were matched by customer id only." : ""}`);
+  },
+  async explain() { // munimji explain <order-id> [--shop <id>]
+    const db = trajectDb();
+    if (!db) throw new Error("explain needs TrajectDB: set TRAJECTDB_URL=http://127.0.0.1:4318");
+    if (args.includes("--shop") && !flag("--shop")) throw new Error("--shop needs a shop id");
+    console.log(await explainOrder(db, pos[0], flag("--shop")));
   },
   async serve() {
     const port = Number(flag("--port") ?? 8787);

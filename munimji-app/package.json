@@ -9,6 +9,7 @@
     "test": "node --test test/*.test.mjs",
     "demo": "node src/cli.mjs demo",
     "briefing": "node src/cli.mjs briefing",
+    "explain": "node src/cli.mjs explain",
     "evals": "node evals/run.mjs",
     "ui": "node src/ui/start.mjs",
     "security": "bash ../scripts/security-check.sh"

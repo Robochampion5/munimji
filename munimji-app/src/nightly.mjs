@@ -12,7 +12,7 @@ export async function nightly(app, { now = app.now() } = {}) {
   if (state.read().lastEpoch === epoch) return { epoch, skipped: true, drafted: [] };
   const drafted = [];
   for (const p of app.promises.all().filter((x) => ["confirmed", "overdue"].includes(x.status))) {
-    const reply = await think(app, { role: "system", text: `Check promise ${p.id} and draft a follow-up if it needs one.`, sessionId: `nightly-${epoch}-${p.id}`, epoch });
+    const reply = await think(app, { role: "system", shopId: p.shopId, text: `Check promise ${p.id} and draft a follow-up if it needs one.`, sessionId: `nightly-${epoch}-${p.id}`, epoch });
     if (reply.startsWith("Drafted")) drafted.push(p.id);
   }
   state.write({ lastEpoch: epoch });

@@ -29,7 +29,7 @@
 **5. Results**
 - Offline evals: 85 of 85 pass. The original 41 went from 20 to 41; the 44 new v2 cases from 3 to 44.
 - Held-out set of 17 unseen messages: 8 pass before the fixes, 16 after.
-- 481 tests pass, including a 10,000-message fuzz and seeded invariant tests.
+- 495 tests pass, including a 10,000-message fuzz and seeded invariant tests.
 - `pnpm security` prints one table: security tests, secret scan, audit, dangerous-API grep, PII in logs, pinned dependencies.
 - Demo RUN LOG: 14 of 14 steps pass, including a Hinglish day in the life; no real money moves.
 - Speaker note: "These are offline checks on our own cases. They are not a benchmark."

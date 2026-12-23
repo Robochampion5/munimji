@@ -1,42 +1,43 @@
-// Optional Future AGI tracing. Off unless FI_API_KEY and FI_SECRET_KEY are both set; off means no trace store and no request.
+// Optional tracing to Future AGI (needs FI_API_KEY and FI_SECRET_KEY) and to a local TrajectDB (needs TRAJECTDB_URL). Each is off unless set;
+// with both off there is no trace store and no request.
 // It exports our own trace (trace.mjs), whose text is phone-masked, as OTLP/HTTP JSON. One trace per message, nightly check or approval:
 //   root (agent) -> brain proposal (chain) -> firewall (guardrail) -> tool -> guard / approval decision (guardrail)
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { parseEnv } from "node:util";
 import { maskPhones } from "./security/redact.mjs";
 import { createTraceStore } from "./trace.mjs";
+import { captureContent, settings } from "./trajectdb.mjs";
 
 // Omega exports every run by itself once the keys are in the environment, with phone numbers unmasked. Ours replaces it.
 process.env.OMEGA_FI_TRACING = "off";
 
-let config = null; // set by startTracing()
+let config = null, db = null; // Future AGI and TrajectDB, set by startTracing()
+const sending = new Set(); // TrajectDB exports still on their way
 const current = new AsyncLocalStorage(); // the trace of the turn this code runs in, so concurrent messages never mix
 
 // The keys come from the shell or shoppilot/.env (only FI_* is read here). An empty shell value wins, which turns tracing off.
-export function futureAgiConfig(env = process.env, file = new URL("../../.env", import.meta.url)) {
-  let saved = {};
-  try { saved = parseEnv(readFileSync(file, "utf8")); } catch { /* no .env: offline */ }
-  const get = (k) => env[k] ?? saved[k];
+export function futureAgiConfig(env, file) {
+  const get = settings(env, file);
   const apiKey = get("FI_API_KEY")?.trim(), secretKey = get("FI_SECRET_KEY")?.trim();
   if (!apiKey || !secretKey) return null;
   return {
     baseUrl: (get("FI_BASE_URL") || "https://api.futureagi.com").replace(/\/+$/, ""),
     headers: { "content-type": "application/json", "X-Api-Key": apiKey, "X-Secret-Key": secretKey },
-    content: !/^(false|0|off|no|disabled)$/i.test(get("OMEGA_FI_CAPTURE_CONTENT") ?? ""),
+    content: captureContent(get),
     project: get("FI_PROJECT_NAME") || "munimji"
   };
 }
 
 // Called by the entry points (CLI, simulator) only, so tests and imports never trace.
-export function startTracing(cfg = futureAgiConfig()) { config = cfg; return tracingOn(); }
-export const tracingOn = () => config !== null;
-export const liveTrace = () => (config ? { emit: (...a) => current.getStore()?.emit(...a), export: true } : undefined);
+export function startTracing(cfg, trajectDb = null) { config = cfg; db = trajectDb; return tracingOn(); }
+export const tracingOn = () => config !== null || db !== null;
+export const trajectDb = () => db;
+export const tracesSent = () => Promise.allSettled([...sending]); // erasure waits for this, so a late export cannot bring a trace back
+export const liveTrace = () => (tracingOn() ? { emit: (...a) => current.getStore()?.emit(...a), export: true } : undefined);
 
 // Runs fn as one exported turn. No tracing, the simulator (it exports its own turns) or a turn already open: just fn().
 export function traced(app, meta, fn) {
-  if (!config || !app.trace?.export || current.getStore()) return fn();
+  if (!tracingOn() || !app.trace?.export || current.getStore()) return fn();
   const store = createTraceStore({ now: app.now, redact: maskPhones, exporting: true });
   const id = store.begin(meta);
   const done = (r) => { exportTrace(store.end(id, typeof r === "string" ? r : r?.status ?? null)); return r; };
@@ -73,19 +74,26 @@ export function toSpans(t, { content = true, end = Date.now() } = {}) {
     if (e.type === "guard") return [span(e, `${["approve", "deny"].includes(e.label) ? "approval" : "guard"}: ${e.label}`, "GUARDRAIL", { ...decision, ...io(e.refs, { decision: d.decision, reason: d.reason }) })];
     return [span(e, `${e.type}: ${e.label}`, "CHAIN", io(undefined, d))];
   });
+  // Unique start times: steps often share a millisecond, and a store can only sort them by time.
+  kids.forEach((s, i) => { for (const k of ["startTimeUnixNano", "endTimeUnixNano"]) s[k] = s[k].slice(0, -6) + String(i + 1).padStart(6, "0"); });
   const name = { approval: "owner decision", system: "system" }[t.slot] ?? `${t.slot} message`;
   return [otlpSpan({ traceId, spanId: root, name, start: t.startMs, end, attributes: { "fi.span.kind": "AGENT", "session.id": session, "munimji.role": t.slot, ...io(t.input, t.reply) } }), ...kids];
 }
 
 // Fire and forget: a failed export is one line on stderr and never touches the shop's turn.
 export function exportTrace(t) {
-  if (!config || !t) return;
-  try { void sendSpans(config, config.project, toSpans(t, config)).catch((e) => console.error(`Future AGI tracing: ${e.message}`)); } catch (e) { console.error(`Future AGI tracing: ${e.message}`); }
+  if (!tracingOn() || !t) return;
+  const send = (name, cfg, spans) => sendSpans(cfg, cfg.project, spans).catch((e) => console.error(`${name} tracing: ${e.message}`));
+  try {
+    const spans = toSpans(t, config ?? db);
+    if (config) void send("Future AGI", config, spans);
+    if (db) { const p = send("TrajectDB", db, spans).finally(() => sending.delete(p)); sending.add(p); }
+  } catch (e) { console.error(`Tracing: ${e.message}`); }
 }
 
 export async function sendSpans(cfg, project, spans) {
-  const res = await fetch(`${cfg.baseUrl}/tracer/v1/traces`, {
-    method: "POST", headers: cfg.headers, signal: AbortSignal.timeout(15_000),
+  const res = await fetch(`${cfg.baseUrl}${cfg.path ?? "/tracer/v1/traces"}`, {
+    method: "POST", headers: cfg.headers, redirect: cfg.redirect ?? "follow", signal: AbortSignal.timeout(cfg.timeoutMs ?? 15_000),
     body: JSON.stringify({ resourceSpans: [{ resource: { attributes: attrs({ project_name: project, project_type: "observe", "service.name": project }) }, scopeSpans: [{ scope: { name: "munimji" }, spans }] }] })
   });
   const body = await res.text();

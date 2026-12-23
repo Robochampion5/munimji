@@ -14,7 +14,7 @@ const refsOf = (refs) => {
   return out;
 };
 
-// exporting: only set when Future AGI tracing is on. Adds "firewall" events and wall-clock times (startMs, ms, endMs) for the exported spans.
+// exporting: only set when tracing (Future AGI or TrajectDB) is on. Adds "firewall" events and wall-clock times (startMs, ms, endMs) for the exported spans.
 export function createTraceStore({ now = () => new Date(), redact = (s) => s, exporting = false } = {}) {
   const red = typeof redact === "function" ? redact : (s) => s;
   const traces = new Map(); // id -> live trace, insertion order = oldest first

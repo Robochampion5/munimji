@@ -241,9 +241,9 @@ export function createSim({ rateLimit = { limit: 30, windowMs: 60000 } } = {}) {
   const clockOf = (world) => { const sh = shopOf(world), p = localParts(world.clock, sh.timezone); return { iso: world.clock.toISOString(), shopLocal: nice(world.clock, sh.timezone), tz: sh.timezone, quietHours: p.hour >= 21 || p.hour < 9 }; };
 
   // Runs fn as one traced turn; returns what the turn added to the chats of the given phones.
-  async function turn(slot, { actor, input, kind = "bot", phones }, fn) {
+  async function turn(slot, { actor, input, kind = "bot", phones, shopId: forShop }, fn) {
     // A customer's trace belongs to the customer's own shop, whichever owner is being viewed.
-    const shopId = slot === "customer" ? customerOf(w).shopId : w.session.shopId;
+    const shopId = slot === "customer" ? customerOf(w).shopId : forShop ?? w.session.shopId;
     const traceId = w.traces.begin({ slot, actor, shopId, input, customerId: slot === "customer" ? w.session.customerId : undefined });
     w.meta.set(traceId, { shopId, customerId: slot === "customer" ? w.session.customerId : undefined });
     w.ctx = { kind, traceId };
@@ -322,9 +322,11 @@ export function createSim({ rateLimit = { limit: 30, windowMs: 60000 } } = {}) {
       } else throw new SimError(400, 'send { "add": "1h" | "1d" } or { "set": "YYYY-MM-DDTHH:mm" }');
       emit({ type: "clock" });
       // A trace is opened only when a held message is actually due, so plain clock moves do not clutter the Trace tab.
-      const due = w.app.inbox.list("held").some((i) => new Date(i.result.sendAfter) <= w.clock);
-      const { messages } = due ? await turn("system", { actor: "Clock", input: `clock moved to ${w.clock.toISOString()}`, kind: "delivered" }, () => w.app.releaseHeld()) : { messages: [] };
-      if (due) emit({ type: "inbox" });
+      // One trace per shop, so a shop never holds another shop's message.
+      const due = new Set(w.app.inbox.list("held").filter((i) => new Date(i.result.sendAfter) <= w.clock).map((i) => w.app.shopOfItem(i)));
+      const messages = [];
+      for (const shopId of due) messages.push(...(await turn("system", { actor: "Clock", input: `clock moved to ${w.clock.toISOString()}`, kind: "delivered", shopId }, () => w.app.releaseHeld({ shopId }))).messages);
+      if (due.size) emit({ type: "inbox" });
       return { clock: clockOf(w), released: messages };
     }),
     async chat(slot) { return { messages: w.chats.get(phoneOf(w, slot)) ?? [] }; },

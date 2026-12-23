@@ -3,7 +3,7 @@
 # Offline except `pnpm audit` (a failed audit lookup is a WARN, not a FAIL). Run from anywhere: pnpm security
 cd "$(dirname "$0")/.."
 ROOT="$PWD"; APP="$ROOT/munimji-app"
-export FI_API_KEY="" FI_SECRET_KEY="" # empty wins over .env, so this check never sends traces
+export FI_API_KEY="" FI_SECRET_KEY="" TRAJECTDB_URL="" # empty wins over .env, so this check never sends traces
 rows=(); fail=0
 add() { rows+=("$1|$2|$3"); [ "$2" = FAIL ] && fail=1; return 0; }
 

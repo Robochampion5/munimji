@@ -138,9 +138,9 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
     app.trace?.emit("guard", "deliver", { decision: "executed" }, { customerId: c.id, inboxId: item.id, promiseId: p.id, orderId: p.orderId });
     return app.inbox.finish(item.id, "executed", { sentTo: c.phone });
   };
-  app.releaseHeld = async () => {
+  app.releaseHeld = async ({ shopId } = {}) => {
     const out = [];
-    for (const i of app.inbox.list("held")) if (new Date(i.result.sendAfter) <= app.now()) out.push(await deliver(i).catch((e) => app.inbox.finish(i.id, "failed", { error: String(e.message ?? e) })));
+    for (const i of app.inbox.list("held")) if ((!shopId || app.shopOfItem(i) === shopId) && new Date(i.result.sendAfter) <= app.now()) out.push(await deliver(i).catch((e) => app.inbox.finish(i.id, "failed", { error: String(e.message ?? e) })));
     return out;
   };
   app.deny = (id, { shopId } = {}) => { scoped(id, shopId); return app.inbox.decide(id, "denied"); };
@@ -149,7 +149,7 @@ export function createApp({ dir = stateDir(), now = () => new Date(), env = proc
   const where = (i) => ({ orderId: i.payload?.orderId, inboxId: i.id, customerId: i.payload?.customerId });
   app.approve = async (id, opts) => { const r = await approveItem(id, opts); app.trace?.emit("guard", "approve", { decision: r.status, reason: r.result?.error ?? r.result?.reason }, where(r)); return r; };
   app.deny = (id, opts) => { const r = denyItem(id, opts); app.trace?.emit("guard", "deny", { decision: "denied" }, where(r)); return r; };
-  // One exported trace per decision (only when Future AGI tracing is on).
+  // One exported trace per decision (only when tracing is on).
   const decideTraced = (verb, run) => (id, opts) => {
     const i = app.inbox.get(id), p = i?.payload ?? {};
     return traced(app, { slot: "approval", actor: "owner", shopId: i && app.shopOfItem(i), customerId: p.customerId ?? app.order(p.orderId)?.customerId, input: `${verb} ${id}${i ? `: ${i.summary}` : ""}` }, () => run(id, opts));

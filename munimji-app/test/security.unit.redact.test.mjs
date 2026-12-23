@@ -99,3 +99,27 @@ test("maskPhones masks only the phone when a date is in the same message", async
   const { maskPhones } = await import("../src/security/redact.mjs");
   assert.equal(maskPhones("on 2026-12-20 09:30 call 919876543210 about ord-12"), "on 2026-12-20 09:30 call ••••3210 about ord-12");
 });
+
+test("an amount right before a date stays readable", () => {
+  for (const t of ["order ord-33 ka ₹400 2026-12-15 ko dena tha", "$285.50 2026-12-15", "₹400 2026-12-15 09:30", "Rs. 400 2026-12-15", "INR 1200 2026-12-15"]) assert.equal(maskPhones(t), t);
+});
+
+test("the amount rule lets no phone number through", () => {
+  // Each phone number, next to an amount and a date or written so that part of it looks like one.
+  for (const [t, want] of [
+    ["₹400 2026-12-15 98765 43210", "₹400 2026-12-15 ••••3210"],
+    ["₹400 919876543210", "₹••••3210"],
+    ["₹919876543210 2026-12-15", "₹••••1215"],
+    ["400 2026-12-15", "••••1215"], // no currency sign: could be a landline, so it is still masked
+    ["+91 2026-12-15", "••••1215"],
+    ["2026-12-1598", "••••1598"],
+    ["₹91 2026-12-1598", "₹••••1598"],
+    ["9876-54-3210", "••••3210"],
+    ["9876-12-1534", "••••1534"],
+    ["98-76-5432", "••••5432"],
+    ["98.76.5432.10", "••••3210"],
+    ["2026-12-15-9876", "••••9876"],
+    ["20-12-2026-98", "••••2698"],
+    ["2026-12-15T09:30:00.9198765432", "2026-12-15T09:30:00.••••5432"]
+  ]) assert.equal(maskPhones(t), want, t);
+});

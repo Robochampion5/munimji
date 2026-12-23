@@ -7,7 +7,7 @@ A WhatsApp-style assistant for small shops that asks the owner before anything r
 Repo: https://github.com/Robochampion5/munimji
 Demo video: https://drive.google.com/file/d/1GG2t-NtcgVbNzjSXCGgLLrWI5SNDP5PW/view
 
-**At a glance:** Track 1 (Real business problems) · built on [Omega](https://github.com/future-agi/omega), Future AGI's open-source agent framework · runs offline with no keys, accounts or network · money moves only in a sandbox ledger · 481 tests.
+**At a glance:** Track 1 (Real business problems) · built on [Omega](https://github.com/future-agi/omega), Future AGI's open-source agent framework · runs offline with no keys, accounts or network · money moves only in a sandbox ledger · 495 tests.
 
 ![Normal mode: owner and customer chats side by side, Approve and Reject on the queued message, and the Activity log](docs/screenshots/chats-and-inbox.png)
 
@@ -29,7 +29,7 @@ If `pnpm` is not found (Node 25 ships without corepack), run `npm install -g pnp
 - **Developer mode** (the toggle in the top bar, or `?dev=1`): everything else, including a "Raw replies" switch that shows the bot's original technical replies in the chat. Inbox, Khata, Trace, Evals and Run log tabs, "Why?" on each reply, clock, shop, speed and step controls, morning briefing, and a kill-the-process crash demo.
 - Add `?present=1` for recording (larger type). **Full tour** (button next to Play demo, or `?present=1&tour=1`): about 2:30 at 1x (1:40 at 1.5x, 1:15 at 2x). It runs every feature in chat, including rupee parsing, proof, khata aging, reconciliation, quiet hours, a refund approved once and refused as a duplicate, then visits each Developer tab.
 
-Also from `munimji-app/`: `pnpm test` (481 tests), `pnpm demo` (14-step run log), `pnpm evals`, `pnpm security`.
+Also from `munimji-app/`: `pnpm test` (495 tests), `pnpm demo` (14-step run log), `pnpm evals`, `pnpm security`.
 
 ## The problem, and who it is for
 
@@ -151,6 +151,45 @@ Limits:
 - **Erasing a customer cannot delete traces already sent** to Future AGI.
 - The platform allows 300 evals an hour. If an upload stops early, it prints the `pnpm evals --resume <run time>` command that finishes it.
 
+## TrajectDB (optional)
+
+[TrajectDB](https://github.com/future-agi/trajectdb) is Future AGI's open-source trace database (Apache-2.0). Run it on your own machine and Munimji keeps a local copy of its traces there, can explain a refusal step by step, and deletes a customer's traces when you erase them. It is off unless `TRAJECTDB_URL` is set, and only `127.0.0.1` or `localhost` is accepted. It needs no Future AGI keys. If it is down or slow, the shop's chat carries on as normal.
+
+```bash
+# Install (tested with v1.12.0; needs ~/.local/bin on your PATH) and start it
+curl -fsSL https://raw.githubusercontent.com/future-agi/trajectdb/v1.12.0/scripts/install.sh -o install-trajectdb.sh
+TRAJECTDB_VERSION=v1.12.0 bash install-trajectdb.sh
+trajectdb serve --data ~/munimji-traces --bind 127.0.0.1:4318 --grpc-bind 127.0.0.1:4317
+
+# In another terminal, from munimji-app/
+export TRAJECTDB_URL=http://127.0.0.1:4318
+pnpm demo
+pnpm explain ord-34
+```
+
+Real output after `pnpm demo`:
+
+```
+Refusal 1 of 1 for ord-34 in shop-in (2026-12-23 18:53 UTC)
+  1. Message: the owner wrote "refund ord-34 5000 demo-big-1"
+  2. Brain proposal: use "request refund" (order ord-34, amount 5000, request key demo-big-1)
+  3. Firewall: allowed "request refund", because this role may use it
+  4. Tool: ran "request refund"
+  5. Guard: refused "request refund". Reason: refund of ₹5000 exceeds the order total of ₹600
+  Reply sent: "Refused: refund of ₹5000 exceeds the order total of ₹600"
+```
+
+It always answers for one shop. If two shops have refusals for the same order id, it asks for `--shop <shop-id>`.
+
+**Erasing a customer** (`node src/cli.mjs erase <customer-id> --shop <shop-id>`) with `TRAJECTDB_URL` set also deletes their traces in that shop, found by customer id, name and phone, and then checks that none are left. If TrajectDB is unreachable or traces remain, it says the customer was **not** erased, leaves the local record unchanged and exits with an error, so you can fix it and run it again.
+
+Limits:
+
+- **Erasure covers this local copy only, not traces already in the Future AGI portal.**
+- If `TRAJECTDB_URL` is not set when you erase, the traces in TrajectDB are not touched.
+- Deleted traces can no longer be queried, also after a restart, but in our test TrajectDB's own files still held the old text. To remove it from disk too, stop TrajectDB and delete its data folder.
+- Phone numbers are masked, but names and message text are stored. `OMEGA_FI_CAPTURE_CONTENT=false` leaves them out here too, and then `pnpm explain` cannot show the message or the reason.
+
 ## Evals
 
 Scored locally with Omega's eval runner (judges: `output.contains`, `tool.called`, `tool.not_called`, plus a check of the queued inbox record). Cases were never edited to fit the code.
@@ -194,7 +233,7 @@ Limits, stated plainly:
 - The opt-out check is two regexes, not a classifier, so unusual phrasings can slip through.
 - Hinglish parsing is rules: "day after tomorrow" is not parsed, and unusual sentence shapes may not find a name.
 - Quiet hours apply only to shops with a timezone. The briefing is built, not sent.
-- The server's phone masking can also mangle some dates in traces and the Activity log.
+- Phone masking plays safe: a number with no currency sign right before a date (`400 2026-12-15`) is still masked in traces and the Activity log.
 
 ## Repo map and docs
 
@@ -203,7 +242,7 @@ Limits, stated plainly:
 | `munimji-app/src/` | Brain, parser, firewall, payments, inbox, khata, proof, briefing, gateway, WhatsApp adapter |
 | `munimji-app/src/ui/`, `public/ui/` | The simulator server and page |
 | `munimji-app/evals/` | `cases.json`, `cases-v2.json`, `heldout.json`, runner, latest results |
-| `munimji-app/test/` | 481 tests |
+| `munimji-app/test/` | 495 tests |
 | `docs/` | Threat model, screenshots, and `design/` (contracts and build notes) |
 | `scripts/` | `setup.sh`, `security-check.sh`, `contrast.mjs` |
 
