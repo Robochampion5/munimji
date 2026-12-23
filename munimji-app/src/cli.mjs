@@ -48,7 +48,7 @@ const commands = {
     if (c.shopId !== shopFlag()) throw new Error(`no customer matches ${pos[0]}`); // another shop's customer reads as not found
     const r = await eraseCustomer(a, c.id, { gateway: createGateway(a) });
     console.log(`erased ${r.recordsErased} memory record(s), ${r.promisesScrubbed} promise source(s), ${r.inboxScrubbed} queued message(s) for ${c.id}; proof: ${r.proofFile}`);
-    if (r.trajectTraces !== null) console.log(`TrajectDB: deleted ${r.trajectTraces} trace(s); checked again, 0 left.${c.erased ? " The name was already erased, so traces were matched by customer id only." : ""}`);
+    if (r.trajectTraces !== null) console.log(`TrajectDB: deleted ${r.trajectTraces} trace(s); checked again, 0 left.${c.erased ? " The name was already erased, so traces were matched by customer id only." : ""}\nTrajectDB: ${r.trajectDisk}`);
   },
   async explain() { // munimji explain <order-id> [--shop <id>]
     const db = trajectDb();

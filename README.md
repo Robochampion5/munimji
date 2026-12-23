@@ -7,7 +7,7 @@ A WhatsApp-style assistant for small shops that asks the owner before anything r
 Repo: https://github.com/Robochampion5/munimji
 Demo video: https://drive.google.com/file/d/1GG2t-NtcgVbNzjSXCGgLLrWI5SNDP5PW/view
 
-**At a glance:** Track 1 (Real business problems) · built on [Omega](https://github.com/future-agi/omega), Future AGI's open-source agent framework · runs offline with no keys, accounts or network · money moves only in a sandbox ledger · 495 tests.
+**At a glance:** Track 1 (Real business problems) · built on [Omega](https://github.com/future-agi/omega), Future AGI's open-source agent framework · runs offline with no keys, accounts or network · money moves only in a sandbox ledger · 497 tests.
 
 ![Normal mode: owner and customer chats side by side, Approve and Reject on the queued message, and the Activity log](docs/screenshots/chats-and-inbox.png)
 
@@ -29,7 +29,7 @@ If `pnpm` is not found (Node 25 ships without corepack), run `npm install -g pnp
 - **Developer mode** (the toggle in the top bar, or `?dev=1`): everything else, including a "Raw replies" switch that shows the bot's original technical replies in the chat. Inbox, Khata, Trace, Evals and Run log tabs, "Why?" on each reply, clock, shop, speed and step controls, morning briefing, and a kill-the-process crash demo.
 - Add `?present=1` for recording (larger type). **Full tour** (button next to Play demo, or `?present=1&tour=1`): about 2:30 at 1x (1:40 at 1.5x, 1:15 at 2x). It runs every feature in chat, including rupee parsing, proof, khata aging, reconciliation, quiet hours, a refund approved once and refused as a duplicate, then visits each Developer tab.
 
-Also from `munimji-app/`: `pnpm test` (495 tests), `pnpm demo` (14-step run log), `pnpm evals`, `pnpm security`.
+Also from `munimji-app/`: `pnpm test` (497 tests), `pnpm demo` (14-step run log), `pnpm evals`, `pnpm security`.
 
 ## The problem, and who it is for
 
@@ -159,7 +159,7 @@ Limits:
 # Install (tested with v1.12.0; needs ~/.local/bin on your PATH) and start it
 curl -fsSL https://raw.githubusercontent.com/future-agi/trajectdb/v1.12.0/scripts/install.sh -o install-trajectdb.sh
 TRAJECTDB_VERSION=v1.12.0 bash install-trajectdb.sh
-trajectdb serve --data ~/munimji-traces --bind 127.0.0.1:4318 --grpc-bind 127.0.0.1:4317
+TRAJECTDB_WAL_ARCHIVE_MAX_SEGMENTS=1 trajectdb serve --data ~/munimji-traces --bind 127.0.0.1:4318 --grpc-bind 127.0.0.1:4317
 
 # In another terminal, from munimji-app/
 export TRAJECTDB_URL=http://127.0.0.1:4318
@@ -187,7 +187,10 @@ Limits:
 
 - **Erasure covers this local copy only, not traces already in the Future AGI portal.**
 - If `TRAJECTDB_URL` is not set when you erase, the traces in TrajectDB are not touched.
-- Deleted traces can no longer be queried, also after a restart, but in our test TrajectDB's own files still held the old text. To remove it from disk too, stop TrajectDB and delete its data folder.
+- **Text on disk:** after the delete, erase asks TrajectDB to clean its own files too. In our tests on v1.12.0, with TrajectDB started as above, the customer's name and message text were no longer found anywhere in the data folder (including `wal_archive/`, `pitr_base/` and compressed blocks), also after a restart, and other customers' traces were unchanged. This is a cleanup we tested, not a promise that nothing can ever be recovered from the disk.
+- That needs `TRAJECTDB_WAL_ARCHIVE_MAX_SEGMENTS=1`. Without it the text stays in `wal_archive/`, and Munimji cannot tell whether it is set. The setting also means TrajectDB keeps almost no history for point-in-time recovery.
+- If a cleanup step fails, erase says "deleted, but text may still be on disk". Run the same erase again to retry.
+- **Not covered:** backups, exports or copies of the data folder.
 - Phone numbers are masked, but names and message text are stored. `OMEGA_FI_CAPTURE_CONTENT=false` leaves them out here too, and then `pnpm explain` cannot show the message or the reason.
 
 ## Evals
@@ -242,7 +245,7 @@ Limits, stated plainly:
 | `munimji-app/src/` | Brain, parser, firewall, payments, inbox, khata, proof, briefing, gateway, WhatsApp adapter |
 | `munimji-app/src/ui/`, `public/ui/` | The simulator server and page |
 | `munimji-app/evals/` | `cases.json`, `cases-v2.json`, `heldout.json`, runner, latest results |
-| `munimji-app/test/` | 495 tests |
+| `munimji-app/test/` | 497 tests |
 | `docs/` | Threat model, screenshots, and `design/` (contracts and build notes) |
 | `scripts/` | `setup.sh`, `security-check.sh`, `contrast.mjs` |
 

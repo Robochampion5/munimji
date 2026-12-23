@@ -20,12 +20,15 @@ let fake, db;
 
 // Keeps the posted spans and answers only the query shapes trajectdb.mjs sends; anything else is a 400.
 async function fakeDb() {
-  const f = { rows: [], sql: [], posts: 0, other: 0, delay: 0, ignoreDelete: false, pageCap: Infinity };
+  const f = { rows: [], sql: [], posts: 0, other: 0, delay: 0, ignoreDelete: false, flush: "FLUSHED", reclaim: "reclaimed_local", pageCap: Infinity };
   const value = (v) => v.stringValue ?? v.doubleValue;
   const answer = (sql) => {
     const ids = /trace_id IN \(([^)]*)\)/.exec(sql)?.[1].match(/[0-9a-f]{32}/g), shop = /session_id LIKE '([^']*):%'/.exec(sql)?.[1], order = /\['munimji\.orderId'\] = '([^']*)'/.exec(sql)?.[1];
-    const hit = (r) => (!ids || ids.includes(r.trace_id)) && (!shop || r.session_id.startsWith(`${shop}:`)) && (!order || (r.attributes["munimji.orderId"] === order && r.attributes["munimji.decision"] === "refused"));
-    if (sql.startsWith("DELETE FROM spans WHERE trace_id IN (") && ids) { if (!f.ignoreDelete) f.rows = f.rows.filter((r) => !hit(r)); return [{ status: "DELETE" }]; }
+    const hit = (r) => (!ids || ids.includes(r.trace_id)) && (!shop || r.session_id?.startsWith(`${shop}:`)) && (!order || (r.attributes["munimji.orderId"] === order && r.attributes["munimji.decision"] === "refused"));
+    const purge = /^PURGE TRACE '([0-9a-f]{32})'$/.exec(sql)?.[1];
+    if (purge) { if (!f.ignoreDelete) f.rows = f.rows.filter((r) => r.trace_id !== purge); return [{ trace_id: purge }]; }
+    if (sql === "FLUSH") return [{ status: f.flush }];
+    if (sql === "VACUUM") return [{ merkle_reclaim: f.reclaim }];
     if (!sql.startsWith("SELECT ")) return null;
     const by = sql.includes("ORDER BY start_ns") ? (r) => r.start_ns : (r) => r.trace_id + r.span_id;
     const rows = f.rows.filter(hit).sort((a, b) => (by(a) < by(b) ? -1 : 1)), page = /LIMIT (\d+) OFFSET (\d+)/.exec(sql);
@@ -35,7 +38,7 @@ async function fakeDb() {
     let body = ""; for await (const c of req) body += c;
     await new Promise((r) => setTimeout(r, f.delay));
     if (req.url === "/v1/traces") {
-      f.posts++;
+      f.posts++; f.sql.push("(spans)");
       for (const s of JSON.parse(body).resourceSpans[0].scopeSpans[0].spans) {
         const attributes = Object.fromEntries(s.attributes.map((a) => [a.key, value(a.value)]));
         f.rows.unshift({ trace_id: s.traceId, span_id: s.spanId, parent_span_id: s.parentSpanId ?? null, name: s.name, start_ns: s.startTimeUnixNano, session_id: attributes["session.id"], attributes }); // newest first, so order must come from the query
@@ -176,11 +179,11 @@ test("erase deletes the customer's traces in their shop, by id, session and name
   assert.ok(fake.rows.some((r) => r.session_id === `${c.shopId}:system` && JSON.stringify(r.attributes).includes(first)), "the nightly job left a trace about them");
   fake.delay = 20;
   await gw.receive(c.phone, "one last message"); // still being exported when the erase starts
-  const elsewhere = () => fake.rows.filter((r) => r.session_id.startsWith(`${other.shopId}:`)).length, before = elsewhere();
+  const elsewhere = () => fake.rows.filter((r) => r.session_id?.startsWith(`${other.shopId}:`)).length, before = elsewhere();
 
   const r = await eraseCustomer(app, c.id);
   assert.ok(r.trajectTraces >= 4, String(r.trajectTraces));
-  const mine = JSON.stringify(fake.rows.filter((x) => x.session_id.startsWith(`${c.shopId}:`)));
+  const mine = JSON.stringify(fake.rows.filter((x) => x.session_id?.startsWith(`${c.shopId}:`)));
   assert.ok(!mine.includes(c.id + '"') && !mine.includes(first) && !mine.includes("one last message"));
   assert.ok(before > 0 && elsewhere() === before);
   assert.ok(!fake.sql.some((s) => s.includes(first) || s.includes(c.phone)), "no name or phone in SQL");
@@ -203,6 +206,36 @@ test("erase never reports success when rows remain or the server is down, and ca
   assert.equal((await eraseCustomer(app, c.id)).trajectTraces, 1);
   startTracing(null);
   assert.equal((await eraseCustomer(world().app, "cust-1")).trajectTraces, null); // off: as before
+});
+
+test("after the re-check, erase cleans the disk in order; the marker holds nothing about the customer", async () => {
+  startTracing(null, db);
+  const { app, gw } = world(), c = app.customer("cust-1");
+  await gw.receive(c.phone, "I prefer evenings");
+  await tracesSent();
+  fake.sql.length = 0;
+  const r = await eraseCustomer(app, c.id);
+  assert.deepEqual(fake.sql.map((s) => s.split(" ")[0]), ["SELECT", "SELECT", "PURGE", "SELECT", "FLUSH", "VACUUM", "(spans)", "FLUSH", "VACUUM"]);
+  assert.equal(fake.rows.length, 1);
+  assert.deepEqual([fake.rows[0].name, fake.rows[0].attributes], ["erase cleanup marker", {}]);
+  assert.match(r.trajectDisk, /only if TrajectDB was started with TRAJECTDB_WAL_ARCHIVE_MAX_SEGMENTS=1/);
+  assert.ok(!/guarantee|forensic|permanent/i.test(r.trajectDisk));
+});
+
+test("a failed or postponed cleanup says the text may still be on disk, and running erase again retries it", async () => {
+  startTracing(null, db);
+  const { app, gw } = world(), c = app.customer("cust-1");
+  await gw.receive(c.phone, "I prefer evenings");
+  await tracesSent();
+  for (const bad of [{ flush: "ERROR" }, { reclaim: "deferred_busy" }, { reclaim: "paused" }, { reclaim: undefined }, { flush: null, reclaim: "x" }]) {
+    Object.assign(fake, { flush: "FLUSHED", reclaim: "reclaimed_local" }, bad);
+    const r = await eraseCustomer(app, c.id);
+    assert.equal(r.erased, true);
+    assert.match(r.trajectDisk, /^deleted, but text may still be on disk: .* Run erase again/);
+    assert.ok(!/cleanup ran/.test(r.trajectDisk));
+  }
+  Object.assign(fake, { flush: "FLUSHED", reclaim: "not_needed" });
+  assert.match((await eraseCustomer(app, c.id)).trajectDisk, /^disk cleanup ran/);
 });
 
 test("the simulator files a released reminder under its own shop, not the one being viewed", async () => {
@@ -246,5 +279,7 @@ test("CLI: explain and erase say what happened and set the exit code", async () 
   const down = await cli(["erase", "cust-1", "--shop", "shop-1"], { MUNIMJI_STATE, TRAJECTDB_URL: "http://127.0.0.1:1" });
   assert.equal(down.code, 1); assert.equal(down.out, ""); assert.match(down.err, /NOT erased: TrajectDB is not reachable/);
   const ok = await cli(["erase", "cust-1", "--shop", "shop-1"], { MUNIMJI_STATE, TRAJECTDB_URL: fake.url });
-  assert.equal(ok.code, 0); assert.match(ok.out, /TrajectDB: deleted 0 trace\(s\); checked again, 0 left/);
+  assert.equal(ok.code, 0); assert.match(ok.out, /TrajectDB: deleted 0 trace\(s\); checked again, 0 left\.\nTrajectDB: disk cleanup ran/);
+  fake.reclaim = "deferred_busy";
+  assert.match((await cli(["erase", "cust-1", "--shop", "shop-1"], { MUNIMJI_STATE, TRAJECTDB_URL: fake.url })).out, /TrajectDB: deleted, but text may still be on disk/);
 });

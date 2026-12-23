@@ -447,7 +447,7 @@ export function createSim({ rateLimit = { limit: 30, windowMs: 60000 } } = {}) {
           onChats: (ph) => { w.chats.delete(ph); w.log = w.log.filter((x) => x.phone !== ph); for (const [id, m] of w.meta) if (m.customerId === c.id) w.meta.delete(id); }
         });
         emit({ type: "chat", slot: "customer" }); emit({ type: "inbox" });
-        return { erased: true, customerId: c.id, recordsErased: r.recordsErased };
+        return { erased: true, customerId: c.id, recordsErased: r.recordsErased, ...(r.trajectDisk && { trajectDisk: r.trajectDisk }) };
       });
     },
     async script() { return { beats: BEATS, tour: TOUR_BEATS, constants: CONSTANTS, totalMsAt1x: totalMs() }; },

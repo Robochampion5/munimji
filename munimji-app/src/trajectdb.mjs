@@ -31,10 +31,10 @@ export function trajectDbConfig(env = { ...process.env, TRAJECTDB_URL: SHELL_URL
   return { baseUrl: u.origin, path: "/v1/traces", headers: { "content-type": "application/json" }, redirect: "error", timeoutMs: 3000, content: captureContent(get), project: "munimji" };
 }
 
-async function query(db, sql) {
+async function query(db, sql, timeoutMs = 10_000) {
   let res, body;
   try {
-    res = await fetch(`${db.baseUrl}/api/v1/query`, { method: "POST", headers: db.headers, redirect: "error", signal: AbortSignal.timeout(10_000), body: JSON.stringify({ sql }) });
+    res = await fetch(`${db.baseUrl}/api/v1/query`, { method: "POST", headers: db.headers, redirect: "error", signal: AbortSignal.timeout(timeoutMs), body: JSON.stringify({ sql }) });
     body = await res.text();
   } catch { throw new Error(`TrajectDB is not reachable at ${db.baseUrl}`); }
   let rows;
@@ -71,10 +71,28 @@ async function customerTraces(db, { shopId, customerId, terms }) {
 export async function eraseTraces(db, { shopId, customerId, terms = [] }) {
   validateId(customerId, "customer id");
   const who = { shopId, customerId, terms }, ids = await customerTraces(db, who);
-  for (const part of chunks(ids)) await query(db, `DELETE FROM spans WHERE ${traceIds(part)}`);
+  traceIds(ids); // every id is checked before the first one is purged
+  // PURGE TRACE, not DELETE: only a purge also queues the compressed copies in chunks/ for the vacuum in cleanDisk().
+  for (const id of ids) await query(db, `PURGE TRACE '${id}'`);
   const left = await customerTraces(db, who);
   if (left.length) throw new Error(`${left.length} of the customer's traces are still in TrajectDB after the delete`);
   return ids.length;
+}
+
+// After eraseTraces: asks TrajectDB to drop the purged text from its files. Throws if a step fails or is put off.
+// The first round clears segments/ and chunks/. The marker (a span with no customer data) makes the second flush rotate the log, which
+// drops the old file from wal_archive/ and replaces pitr_base/, but only if the server runs with TRAJECTDB_WAL_ARCHIVE_MAX_SEGMENTS=1.
+// The server does not say whether that is set, so the caller must not promise more than "the cleanup ran".
+export async function cleanDisk(db, writeMarker) {
+  const round = async () => {
+    const [flushed] = await query(db, "FLUSH", 60_000);
+    if (flushed?.status !== "FLUSHED") throw new Error("the flush did not finish");
+    const [vacuumed] = await query(db, "VACUUM", 60_000);
+    if (!["reclaimed_local", "not_needed"].includes(vacuumed?.merkle_reclaim)) throw new Error(`the vacuum was put off (${vacuumed?.merkle_reclaim ?? "no status"})`);
+  };
+  await round();
+  await writeMarker();
+  await round();
 }
 
 // ---- Explain ----
