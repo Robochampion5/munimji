@@ -5,7 +5,7 @@
 A WhatsApp-style assistant for small shops that asks the owner before anything risky. Built for WhatsApp, not yet deployed: it runs as a local chat simulator with sandbox money and JSON-file storage.
 
 Repo: https://github.com/Robochampion5/munimji
-Demo video: https://drive.google.com/file/d/1IfCVC2RIcXbwq_UkeREQuD-DCTq4G_2I/view
+Demo video: https://drive.google.com/file/d/1GG2t-NtcgVbNzjSXCGgLLrWI5SNDP5PW/view
 
 **At a glance:** Track 1 (Real business problems) · built on [Omega](https://github.com/future-agi/omega), Future AGI's open-source agent framework · runs offline with no keys, accounts or network · money moves only in a sandbox ledger · 481 tests.
 
